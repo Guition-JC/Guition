@@ -1,4 +1,5 @@
 #include "spectrum_app.h"
+#include "desktop_app_close_work.h"
 
 #include <stdbool.h>
 #include <math.h>
@@ -27,6 +28,7 @@
 #include "spectrum_prefs_store.h"
 
 #include "desktop_language.h"
+#include "desktop_theme.h"
 
 #define TAG "SpectrumApp"
 #define SPECTRUM_SAMPLE_RATE 48000U
@@ -70,14 +72,14 @@
 
 #define L(key) desktop_language_lookup(key)
 
-#define SPECTRUM_BG lv_color_hex(0x000000)
-#define SPECTRUM_GRID lv_color_hex(0x202020)
+#define SPECTRUM_BG DESKTOP_THEME_COLOR(0x000000, MONITOR_SCREEN)
+#define SPECTRUM_GRID DESKTOP_THEME_COLOR(0x202020, MONITOR_GRID)
 #define SPECTRUM_BAR_HUE_SATURATION 88U
 #define SPECTRUM_BAR_HUE_VALUE 100U
-#define SPECTRUM_TEXT lv_color_hex(0xD9ECFF)
-#define SPECTRUM_BUTTON_BG lv_color_hex(0x101318)
-#define SPECTRUM_BUTTON_BORDER lv_color_hex(0x2A3340)
-#define SPECTRUM_ACCENT lv_color_hex(0x147EFB)
+#define SPECTRUM_TEXT DESKTOP_THEME_COLOR(0xD9ECFF, MONITOR_TEXT)
+#define SPECTRUM_BUTTON_BG DESKTOP_THEME_COLOR(0x101318, MONITOR_PANEL)
+#define SPECTRUM_BUTTON_BORDER DESKTOP_THEME_COLOR(0x2A3340, MONITOR_BORDER)
+#define SPECTRUM_ACCENT DESKTOP_THEME_COLOR(0x147EFB, MONITOR_CYAN)
 /** @brief One-pixel cell borders drawn on both sides of each grid gap. */
 #define SPECTRUM_CELL_BORDER lv_color_hex(0xFFFFFF)
 #define SPECTRUM_CELL_BORDER_OPA LV_OPA_50
@@ -569,7 +571,11 @@ static lv_obj_t *spectrum_button_create(lv_obj_t *parent, const char *text, int3
     lv_obj_set_style_radius(button, 12, 0);
     lv_obj_set_style_border_width(button, 1, 0);
     lv_obj_set_style_border_color(button, SPECTRUM_BUTTON_BORDER, 0);
-    lv_obj_set_style_bg_color(button, SPECTRUM_ACCENT, LV_STATE_PRESSED);
+    lv_obj_set_style_bg_color(button, DESKTOP_THEME_COLOR(0x147EFB, MONITOR_CONTROL_ACTIVE),
+                              LV_STATE_PRESSED);
+    if (DESKTOP_THEME_TECH) {
+        lv_obj_set_style_border_color(button, SPECTRUM_ACCENT, LV_STATE_PRESSED);
+    }
     lv_obj_add_event_cb(button, callback, LV_EVENT_CLICKED, user_data);
     lv_obj_t *label = lv_label_create(button);
     lv_label_set_text(label, text);
@@ -1586,6 +1592,8 @@ static void spectrum_maybe_show_hint(spectrum_app_t *app)
     ESP_LOGI(TAG, "Spectrum style hint shown once");
 }
 
+static void spectrum_app_stop(void);
+
 esp_err_t spectrum_app_start(lv_obj_t *parent)
 {
     if (parent == NULL) {
@@ -1636,13 +1644,10 @@ esp_err_t spectrum_app_start(lv_obj_t *parent)
     return ESP_OK;
 }
 
-void spectrum_app_stop(void)
+static desktop_app_close_work_t s_close_work;
+
+static void spectrum_quiesce_ui(spectrum_app_t *app)
 {
-    spectrum_app_t *app = s_app;
-    if (app == NULL) {
-        return;
-    }
-    s_app = NULL;
     if (app->hint_timer != NULL) {
         lv_timer_delete(app->hint_timer);
         app->hint_timer = NULL;
@@ -1651,6 +1656,11 @@ void spectrum_app_stop(void)
         lv_timer_delete(app->timer);
         app->timer = NULL;
     }
+}
+
+static void spectrum_release_audio(void *context)
+{
+    spectrum_app_t *app = context;
     spectrum_pipeline_destroy(app);
     if (app->input_opened) {
         spectrum_restore_input_gain(app);
@@ -1658,13 +1668,45 @@ void spectrum_app_stop(void)
         app->input_opened = false;
     }
     spectrum_restore_output(app);
-    spectrum_fft_deinit(&app->fft);
     if (app->runtime_acquired) {
         (void)audio_runtime_release();
         app->runtime_acquired = false;
     }
+}
+
+bool spectrum_app_prepare_close(void)
+{
+    spectrum_app_t *app = s_app;
+    if (app == NULL) {
+        return true;
+    }
+    if (!s_close_work.started) {
+        spectrum_quiesce_ui(app);
+    }
+    return desktop_app_close_work_poll(&s_close_work, spectrum_release_audio, app);
+}
+
+void spectrum_app_close(void)
+{
+    spectrum_app_t *app = s_app;
+    if (app == NULL) {
+        return;
+    }
+    s_app = NULL;
     if (app->parent != NULL) {
         lv_obj_clean(app->parent);
     }
+    spectrum_fft_deinit(&app->fft);
     heap_caps_free(app);
+}
+
+static void spectrum_app_stop(void)
+{
+    spectrum_app_t *app = s_app;
+    if (app == NULL) {
+        return;
+    }
+    spectrum_quiesce_ui(app);
+    spectrum_release_audio(app);
+    spectrum_app_close();
 }

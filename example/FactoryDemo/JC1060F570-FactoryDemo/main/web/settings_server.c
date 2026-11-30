@@ -13,6 +13,7 @@
 #include <sys/types.h>
 
 #include "cJSON.h"
+#include "desktop_theme.h"
 #include "display.h"
 #include "esp_event.h"
 #include "esp_http_server.h"
@@ -22,6 +23,7 @@
 #include "music_player_service.h"
 #include "desktop_language.h"
 #include "provisioning_server.h"
+#include "pcmonitor_web.h"
 #include "weather_rules.h"
 #include "weather_service.h"
 #include "weather_web.h"
@@ -43,7 +45,8 @@ static void settings_server_note_provisioning(bool active, void *user_data);
 #define SETTINGS_TASK_STACK 6144
 
 extern const char settings_html_start[] asm("_binary_settings_html_start");
-extern const char settings_html_end[] asm("_binary_settings_html_end");
+extern const char settings_default_css_start[] asm("_binary_settings_default_css_start");
+extern const char settings_tech_css_start[] asm("_binary_settings_tech_css_start");
 
 static httpd_handle_t s_server;
 static bool s_provisioning;
@@ -134,10 +137,28 @@ static esp_err_t read_body(httpd_req_t *request, char *buffer, size_t capacity)
 
 static esp_err_t root_get_handler(httpd_req_t *request)
 {
+    static const char marker[] = "/* SETTINGS_THEME_CSS */";
+    const char *const slot = strstr(settings_html_start, marker);
+    if (slot == NULL) {
+        return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR,
+                                  "missing settings theme slot");
+    }
+    const char *const css = DESKTOP_THEME_TECH ? settings_tech_css_start : settings_default_css_start;
+
     httpd_resp_set_type(request, "text/html; charset=utf-8");
     httpd_resp_set_hdr(request, "Cache-Control", "no-store");
-    return httpd_resp_send(request, settings_html_start,
-                           (ssize_t)(settings_html_end - settings_html_start));
+    esp_err_t ret = httpd_resp_send_chunk(request, settings_html_start,
+                                          slot - settings_html_start);
+    if (ret == ESP_OK) {
+        ret = httpd_resp_sendstr_chunk(request, css);
+    }
+    if (ret == ESP_OK) {
+        ret = httpd_resp_sendstr_chunk(request, slot + sizeof(marker) - 1);
+    }
+    if (ret == ESP_OK) {
+        ret = httpd_resp_send_chunk(request, NULL, 0);
+    }
+    return ret;
 }
 
 static void add_weather_json(cJSON *parent)
@@ -316,6 +337,7 @@ static esp_err_t start_server(void)
 
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.max_open_sockets = SETTINGS_MAX_OPEN_SOCKETS;
+    config.max_uri_handlers += PCMONITOR_WEB_ROUTE_COUNT;
     config.stack_size = SETTINGS_TASK_STACK;
     config.lru_purge_enable = true;
     config.uri_match_fn = httpd_uri_match_wildcard;
@@ -341,6 +363,10 @@ static esp_err_t start_server(void)
     const esp_err_t weather_ret = weather_web_register(s_server);
     if (weather_ret != ESP_OK) {
         ESP_LOGW(TAG, "weather page unavailable: %s", esp_err_to_name(weather_ret));
+    }
+    const esp_err_t pcmonitor_ret = pcmonitor_web_register(s_server);
+    if (pcmonitor_ret != ESP_OK) {
+        ESP_LOGW(TAG, "PCMonitor page unavailable: %s", esp_err_to_name(pcmonitor_ret));
     }
     ESP_LOGI(TAG, "settings page ready at http://<device-address>/");
     return ESP_OK;
@@ -384,6 +410,7 @@ static void network_event(void *argument, esp_event_base_t base, int32_t event_i
 
 esp_err_t settings_server_init(void)
 {
+    pcmonitor_web_init();
     const esp_err_t ret = esp_event_handler_register(IP_EVENT, ESP_EVENT_ANY_ID, network_event, NULL);
     if (ret != ESP_OK) {
         ESP_LOGW(TAG, "IP event handler unavailable: %s", esp_err_to_name(ret));

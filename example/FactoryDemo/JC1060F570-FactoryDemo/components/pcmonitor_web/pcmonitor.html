@@ -1,0 +1,300 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>PCMonitor</title>
+  <style>
+    :root { color-scheme: dark; font: 16px system-ui, sans-serif; background: #000810; color: #f7f7ff; }
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 24px; }
+    main { max-width: 540px; margin: 24px auto; }
+    header { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 16px; }
+    h1 { margin: 0; font-size: 26px; }
+    section { background: #081018; border: 1px solid #108ae7; border-radius: 16px; padding: 24px; margin: 22px 0; }
+    h2 { margin: 0 0 16px; color: #10dfef; font-size: 20px; }
+    label { display: block; margin: 16px 0 7px; font-weight: 600; }
+    input, select, button { font: inherit; border-radius: 10px; }
+    input, select { width: 100%; padding: 11px 12px; background: #061423; border: 1px solid #31506b; color: #f7f7ff; }
+    button { padding: 11px 16px; border: 1px solid transparent; background: #10dfef; color: #00141d; font-weight: 700; cursor: pointer; }
+    button.secondary { background: #11273b; border-color: #31506b; color: #f7f7ff; }
+    button[aria-pressed=true] { border-color: #10dfef; color: #10dfef; }
+    button:disabled { opacity: .55; cursor: default; }
+    .actions, .languages { display: flex; gap: 8px; flex-wrap: wrap; }
+    .actions { margin-top: 17px; }
+    .languages button { padding: 5px 10px; }
+    .muted { color: #b6c5d6; font-size: .875rem; line-height: 1.55; }
+    #status { min-height: 1.5em; color: #b6dcf7; }
+    a { color: #6feafa; }
+    ol, ul { padding-inline-start: 1.4em; line-height: 1.65; }
+    li + li { margin-top: 8px; }
+    pre { margin: 8px 0; white-space: pre-wrap; }
+    code { color: #b6dcf7; overflow-wrap: anywhere; }
+    :focus-visible { outline: 2px solid #10dfef; outline-offset: 3px; }
+    [hidden] { display: none !important; }
+    @media (max-width: 420px) { body { padding: 16px; } main { margin-top: 10px; } section { padding: 18px; } }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <h1 id="configuration-title" tabindex="-1">PCMonitor</h1>
+    <div class="languages">
+      <button class="secondary" type="button" data-language="zh" lang="zh-CN" aria-pressed="true">中文</button>
+      <button class="secondary" type="button" data-language="en" lang="en" aria-pressed="false">English</button>
+    </div>
+  </header>
+  <div id="configuration-page">
+    <p id="status" role="status" aria-live="polite">正在读取配置会话…</p>
+
+    <section id="server-setup" hidden>
+      <h2 data-i18n="server">监控服务</h2>
+      <form id="server-form">
+        <label for="base-url" data-i18n="address">Glances API 地址</label>
+        <input id="base-url" type="text" maxlength="255" inputmode="url" autocapitalize="off" spellcheck="false"
+               autocomplete="off" placeholder="http://192.168.1.100:61208/api/4" required>
+        <label for="username" data-i18n="username">用户名（可选）</label>
+        <input id="username" maxlength="63" autocomplete="username">
+        <label for="password" data-i18n="password">密码（可选）</label>
+        <input id="password" type="password" maxlength="127" autocomplete="current-password">
+        <div class="actions"><button type="submit" id="server-submit" data-i18n="save">测试并保存</button></div>
+      </form>
+    </section>
+    <button type="button" class="secondary" id="cancel" data-i18n="cancel" hidden>结束配置</button>
+
+    <section id="usage">
+      <h2 data-i18n="help">使用说明</h2>
+      <ol>
+        <li><a href="#install" data-i18n="installGuide">Glances 安装与启动（Windows / Linux）</a></li>
+        <li><span data-i18n="addressHelp">让电脑和设备连接到可互通的局域网。填写电脑的局域网 IP 或完整地址，例如</span>
+          <code>http://192.168.1.100:61208/api/4</code><span data-i18n="period">。</span></li>
+        <li data-i18n="saveHelp">启用认证时填写用户名和密码。点击「测试并保存」，连接成功后设备会打开仪表盘。</li>
+      </ol>
+    </section>
+  </div>
+
+  <section id="install-page" hidden aria-labelledby="install-title">
+    <h2 id="install-title" tabindex="-1" data-i18n="installGuide">Glances 安装与启动（Windows / Linux）</h2>
+    <a href="#setup" data-i18n="backToSetup">返回配置</a>
+    <p data-i18n="pythonHelp">在要监控的电脑上先准备 Python 3、pip 和 venv。以下命令会安装支持 API v4 的 Glances 4.x 及其 Web 依赖。</p>
+
+    <h3>Windows</h3>
+    <a id="python-guide" href="https://docs.python.org/zh-cn/3/using/windows.html" target="_blank" rel="noopener noreferrer" data-i18n="pythonGuide">Python 官方 Windows 安装教程</a>
+    <p data-i18n="windowsHelp">在 Windows 命令提示符（cmd.exe）中依次运行以下命令。</p>
+    <pre><code>python -m venv "%USERPROFILE%\glances-venv"
+"%USERPROFILE%\glances-venv\Scripts\activate.bat"
+python -m pip install "glances[all]&gt;=4,&lt;5"</code></pre>
+
+    <h3>Linux</h3>
+    <p data-i18n="linuxHelp">在 Bash 终端中依次运行以下命令。</p>
+    <pre><code>python3 -m venv ~/glances-venv
+source ~/glances-venv/bin/activate
+python -m pip install 'glances[all]&gt;=4,&lt;5'</code></pre>
+
+    <h3 data-i18n="startTitle">启动 Glances</h3>
+    <p data-i18n="startHelp">安装完成后，在已激活虚拟环境的终端中选择一种方式启动 Glances Web 服务。</p>
+    <ul>
+      <li><code>glances -w</code><span data-i18n="noPasswordHelp">。无需登录，配置页的用户名和密码留空。</span></li>
+      <li><code>glances -w --password</code><span data-i18n="withPasswordHelp">。首次启动时按终端提示设置密码。默认用户名为 glances，访问 Glances 或配置 PCMonitor 连接时，填写该用户名和设置的密码。</span></li>
+    </ul>
+    <div class="actions">
+      <a href="https://nicolargo.github.io/glances/" target="_blank" rel="noopener noreferrer" data-i18n="website">Glances 官网</a>
+      <a href="https://github.com/nicolargo/glances" target="_blank" rel="noopener noreferrer" data-i18n="github">Glances 官方 GitHub</a>
+    </div>
+  </section>
+</main>
+<script>
+'use strict';
+const strings = {
+  zh: {
+    server: '监控服务', address: 'Glances API 地址',
+    username: '用户名（可选）', password: '密码（可选）', save: '测试并保存', cancel: '结束配置',
+    period: '。', help: '使用说明',
+    installGuide: 'Glances 安装与启动（Windows / Linux）', backToSetup: '返回配置',
+    pythonHelp: '在要监控的电脑上先准备 Python 3、pip 和 venv。以下命令会安装支持 API v4 的 Glances 4.x 及其 Web 依赖。',
+    pythonGuide: 'Python 官方 Windows 安装教程',
+    windowsHelp: '在 Windows 命令提示符（cmd.exe）中依次运行以下命令。',
+    linuxHelp: '在 Bash 终端中依次运行以下命令。',
+    startTitle: '启动 Glances',
+    startHelp: '安装完成后，在已激活虚拟环境的终端中选择一种方式启动 Glances Web 服务。',
+    noPasswordHelp: '。无需登录，配置页的用户名和密码留空。',
+    withPasswordHelp: '。首次启动时按终端提示设置密码。默认用户名为 glances，访问 Glances 或配置 PCMonitor 连接时，填写该用户名和设置的密码。',
+    addressHelp: '让电脑和设备连接到可互通的局域网。填写电脑的局域网 IP 或完整地址，例如',
+    saveHelp: '启用认证时填写用户名和密码。点击「测试并保存」，连接成功后设备会打开仪表盘。',
+    website: 'Glances 官网', github: 'Glances 官方 GitHub',
+    reading: '正在读取配置会话…', expired: '请从设备上的 PCMonitor 重新扫描「打开配置网页」二维码。',
+    ready: '请输入 Glances 服务地址。',
+    testing: '正在测试 Glances 连接…', saved: '配置已保存，可以返回设备查看监控。',
+    failed: '无法连接或保存，请检查地址及网络后重试。', auth: 'Glances 认证失败，请检查账号和密码。',
+    invalid: '配置无效，请检查地址及输入长度。', offline: '设备未联网或时钟尚未同步，请稍后重试。',
+    busy: '设备正在处理请求，请稍后重试。', networkError: '无法连接设备，请检查手机网络。',
+    canceled: '配置会话已结束。',
+  },
+  en: {
+    server: 'Monitoring service', address: 'Glances API address',
+    username: 'Username (optional)', password: 'Password (optional)', save: 'Test and save', cancel: 'End setup',
+    period: '.', help: 'How to use',
+    installGuide: 'Install and start Glances (Windows / Linux)', backToSetup: 'Back to setup',
+    pythonHelp: 'Make sure Python 3, pip, and venv are available on the computer you want to monitor. The commands below install Glances 4.x with API v4 and its web dependencies.',
+    pythonGuide: 'Official Python installation guide for Windows',
+    windowsHelp: 'Run these commands in Windows Command Prompt (cmd.exe).',
+    linuxHelp: 'Run these commands in a Bash terminal.',
+    startTitle: 'Start Glances',
+    startHelp: 'After installation, choose how to start the Glances web server from the terminal with the virtual environment active.',
+    noPasswordHelp: '. No sign-in is required. Leave the username and password fields blank.',
+    withPasswordHelp: '. Follow the terminal prompt to set a password on first launch. The default username is glances. Enter that username and the password when accessing Glances or configuring the PCMonitor connection.',
+    addressHelp: 'Connect the computer and device to a local network where they can reach each other. Enter the computer’s local IP or a full address, for example',
+    saveHelp: 'If authentication is enabled, enter the username and password. Choose Test and save. The dashboard opens on the device after a successful connection.',
+    website: 'Glances website', github: 'Official Glances GitHub',
+    reading: 'Loading setup session…', expired: 'Open PCMonitor on the device and scan the Open configuration page code again.',
+    ready: 'Enter the Glances service address.',
+    testing: 'Testing the Glances connection…', saved: 'Settings saved. Return to the device to view the dashboard.',
+    failed: 'Could not connect or save. Check the address and network, then try again.', auth: 'Glances rejected authentication. Check the username and password.',
+    invalid: 'Invalid settings. Check the address and input lengths.', offline: 'The device is offline or its clock is still syncing. Try again shortly.',
+    busy: 'The device is processing another request. Try again shortly.', networkError: 'Could not contact the device. Check your phone’s network.',
+    canceled: 'The setup session has ended.',
+  },
+};
+const $ = id => document.getElementById(id);
+let language = /^zh\b/i.test(navigator.language) ? 'zh' : 'en';
+let languagePicked = false;
+let statusKey = 'reading';
+let stopped = false;
+let formVisible = false;
+let polling = false;
+let postingService = false;
+let lastResult = '';
+let pendingPoll;
+const parameters = location.hash.slice(1);
+const token = /^[0-9a-f]{32}$/.test(parameters) ? parameters : '';
+
+if (token) history.replaceState(null, '', location.pathname);
+
+function status(key) {
+  statusKey = key;
+  $('status').textContent = strings[language][key];
+}
+
+function setLanguage(next) {
+  language = next === 'en' ? 'en' : 'zh';
+  document.documentElement.lang = language === 'zh' ? 'zh-CN' : 'en';
+  for (const item of document.querySelectorAll('[data-i18n]')) item.textContent = strings[language][item.dataset.i18n];
+  $('python-guide').href = language === 'zh'
+    ? 'https://docs.python.org/zh-cn/3/using/windows.html'
+    : 'https://docs.python.org/3/using/windows.html';
+  for (const button of document.querySelectorAll('[data-language]')) {
+    button.setAttribute('aria-pressed', String(button.dataset.language === language));
+  }
+  status(statusKey);
+}
+
+function showForm(visible) {
+  formVisible = visible;
+  $('server-setup').hidden = !visible;
+  $('cancel').hidden = !visible;
+}
+
+function showPage(moveFocus = false) {
+  const installing = location.hash === '#install';
+  $('configuration-page').hidden = installing;
+  $('install-page').hidden = !installing;
+  if (moveFocus) $(installing ? 'install-title' : 'configuration-title').focus();
+}
+
+function finish(key) {
+  stopped = true;
+  clearTimeout(pendingPoll);
+  $('password').value = '';
+  showForm(false);
+  status(key);
+}
+
+async function request(options = {}) {
+  const headers = { ...options.headers, 'X-PCMonitor-Session': token };
+  const timer = new AbortController();
+  const timeout = setTimeout(() => timer.abort(), 6000);
+  try {
+    const res = await fetch('/api/pcmonitor', { ...options, headers, cache: 'no-store', signal: timer.signal });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || data.ok === false) throw new Error(data.code || 'networkError');
+    return data;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+function report(error, fallback = 'networkError') {
+  if (error.message === 'expired') finish('expired');
+  else status(Object.prototype.hasOwnProperty.call(strings[language], error.message) ? error.message : fallback);
+}
+
+async function poll() {
+  if (stopped || polling) return;
+  clearTimeout(pendingPoll);
+  polling = true;
+  try {
+    const info = await request();
+    if (stopped) return;
+    if (!languagePicked && language !== info.language) setLanguage(info.language);
+    if (info.result === 'saved') {
+      finish('saved');
+      return;
+    }
+    if (!formVisible) {
+      showForm(true);
+      status('ready');
+    }
+    $('server-submit').disabled = info.busy || postingService;
+    if (info.result !== lastResult && info.result !== 'idle') {
+      status(info.result);
+    }
+    lastResult = info.result;
+  } catch (error) {
+    if (!stopped) report(error);
+  } finally {
+    polling = false;
+    if (!stopped) pendingPoll = setTimeout(poll, 750);
+  }
+}
+
+async function saveService(event) {
+  event.preventDefault();
+  postingService = true;
+  $('server-submit').disabled = true;
+  try {
+    await request({
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ base_url: $('base-url').value.trim(), username: $('username').value, password: $('password').value }),
+    });
+    if (!stopped) {
+      lastResult = 'testing';
+      status('testing');
+    }
+  } catch (error) {
+    if (!stopped) report(error, 'failed');
+    $('server-submit').disabled = false;
+  } finally {
+    postingService = false;
+  }
+}
+
+for (const button of document.querySelectorAll('[data-language]')) {
+  button.addEventListener('click', () => { languagePicked = true; setLanguage(button.dataset.language); });
+}
+$('server-form').addEventListener('submit', saveService);
+$('cancel').addEventListener('click', async () => {
+  try {
+    await request({ method: 'DELETE' });
+    finish('canceled');
+  } catch (error) {
+    report(error);
+  }
+});
+setLanguage(language);
+showPage();
+window.addEventListener('hashchange', () => showPage(true));
+if (token) poll();
+else finish('expired');
+</script>
+</body>
+</html>

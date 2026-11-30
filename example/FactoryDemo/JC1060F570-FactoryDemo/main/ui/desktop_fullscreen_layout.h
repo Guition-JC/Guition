@@ -56,7 +56,7 @@ void desktop_fullscreen_layout_remove_page_title(desktop_fullscreen_layout_t *la
 void desktop_fullscreen_layout_remove_page_header(desktop_fullscreen_layout_t *layout);
 
 /**
- * @brief Create a borderless flex panel with percentage width.
+ * @brief Create a flex panel with percentage width and theme styling.
  * @param parent Parent object.
  * @param background Panel background color.
  * @param width_percent Panel width as a percentage of its parent.

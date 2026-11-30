@@ -6,6 +6,7 @@
 #include "desktop_fullscreen_layout.h"
 #include "desktop_font.h"
 #include "desktop_language.h"
+#include "desktop_theme.h"
 #include "gpio_control.h"
 
 #define L(key) desktop_language_lookup(key)
@@ -24,6 +25,9 @@ static lv_obj_t *label(lv_obj_t *parent, const char *text)
 {
     lv_obj_t *obj = lv_label_create(parent);
     lv_label_set_text(obj, text);
+    if (DESKTOP_THEME_TECH) {
+        lv_obj_set_style_text_color(obj, lv_color_hex(MONITOR_TEXT), 0);
+    }
     return obj;
 }
 
@@ -33,11 +37,27 @@ static lv_obj_t *dropdown(lv_obj_t *parent, const char *options)
     const lv_font_t *font = desktop_font_get_primary();
     lv_obj_set_style_text_font(obj, font, LV_PART_MAIN);
     lv_obj_set_style_text_font(obj, lv_font_get_default(), LV_PART_INDICATOR);
+    if (DESKTOP_THEME_TECH) {
+        lv_obj_set_style_bg_color(obj, lv_color_hex(MONITOR_CONTROL), LV_PART_MAIN);
+        lv_obj_set_style_bg_color(obj, lv_color_hex(MONITOR_CONTROL_ACTIVE), LV_STATE_PRESSED);
+        lv_obj_set_style_border_color(obj, lv_color_hex(MONITOR_BORDER), LV_PART_MAIN);
+        lv_obj_set_style_text_color(obj, lv_color_hex(MONITOR_TEXT), LV_PART_MAIN);
+    }
     lv_dropdown_set_options(obj, options);
     /* The popup is reparented to the screen when opened, outside the page's font inheritance. */
     lv_obj_t *list = lv_dropdown_get_list(obj);
     lv_obj_set_style_text_font(list, font, LV_PART_MAIN);
     lv_obj_set_style_text_font(list, font, LV_PART_SELECTED);
+    if (DESKTOP_THEME_TECH) {
+        lv_obj_set_style_bg_color(list, lv_color_hex(MONITOR_PANEL), LV_PART_MAIN);
+        lv_obj_set_style_bg_color(list, lv_color_hex(MONITOR_CONTROL_ACTIVE), LV_PART_SELECTED);
+        lv_obj_set_style_bg_color(list, lv_color_hex(MONITOR_CONTROL_ACTIVE),
+                                  LV_PART_SELECTED | LV_STATE_CHECKED);
+        lv_obj_set_style_border_color(list, lv_color_hex(MONITOR_BORDER), LV_PART_MAIN);
+        lv_obj_set_style_text_color(list, lv_color_hex(MONITOR_TEXT), LV_PART_MAIN);
+        lv_obj_set_style_text_color(list, lv_color_hex(MONITOR_TEXT), LV_PART_SELECTED);
+        lv_obj_set_style_text_color(list, lv_color_hex(MONITOR_CYAN), LV_PART_SELECTED | LV_STATE_CHECKED);
+    }
     return obj;
 }
 
@@ -153,6 +173,13 @@ static lv_obj_t *field(lv_obj_t *parent, const char *title, const char *value, u
     label(parent, title);
     lv_obj_t *obj = lv_textarea_create(parent);
     lv_obj_set_width(obj, LV_PCT(100));
+    if (DESKTOP_THEME_TECH) {
+        lv_obj_set_style_bg_color(obj, lv_color_hex(MONITOR_SCREEN), 0);
+        lv_obj_set_style_text_color(obj, lv_color_hex(MONITOR_TEXT), 0);
+        lv_obj_set_style_border_color(obj, lv_color_hex(MONITOR_BORDER), 0);
+        lv_obj_set_style_border_color(obj, lv_color_hex(MONITOR_CYAN), LV_STATE_FOCUSED);
+        lv_obj_set_style_border_color(obj, lv_color_hex(MONITOR_CYAN), LV_PART_CURSOR);
+    }
     lv_textarea_set_one_line(obj, true);
     lv_textarea_set_accepted_chars(obj, "0123456789");
     lv_textarea_set_max_length(obj, length);
@@ -166,6 +193,11 @@ static void button(lv_obj_t *parent, const char *text, lv_event_cb_t callback)
     lv_obj_t *obj = lv_button_create(parent);
     lv_obj_set_width(obj, LV_PCT(100));
     lv_obj_set_height(obj, 38);
+    if (DESKTOP_THEME_TECH) {
+        lv_obj_set_style_bg_color(obj, lv_color_hex(MONITOR_CONTROL), 0);
+        lv_obj_set_style_bg_color(obj, lv_color_hex(MONITOR_CONTROL_ACTIVE), LV_STATE_PRESSED);
+        desktop_theme_outline(obj, lv_color_hex(MONITOR_BORDER));
+    }
     lv_obj_center(label(obj, text));
     lv_obj_add_event_cb(obj, callback, LV_EVENT_CLICKED, NULL);
 }
@@ -188,8 +220,10 @@ void app_gpio_view_build(lv_obj_t *parent, app_gpio_toast_cb_t toast_cb)
     app_gpio_view_cleanup();
     s_toast = toast_cb;
     const desktop_fullscreen_layout_colors_t colors = {
-        .canvas = lv_color_hex(0xDCE8F5), .surface = lv_color_hex(0xF7FAFD),
-        .ink = lv_color_hex(0x122033), .ink_muted = lv_color_hex(0x53667B),
+        .canvas = DESKTOP_THEME_COLOR(0xDCE8F5, MONITOR_SCREEN),
+        .surface = DESKTOP_THEME_COLOR(0xF7FAFD, MONITOR_PANEL),
+        .ink = DESKTOP_THEME_COLOR(0x122033, MONITOR_TEXT),
+        .ink_muted = DESKTOP_THEME_COLOR(0x53667B, MONITOR_MUTED),
     };
     desktop_fullscreen_layout_t layout;
     if (!desktop_fullscreen_layout_create(parent, &colors, "", "", "", &layout)) return;
@@ -215,6 +249,10 @@ void app_gpio_view_build(lv_obj_t *parent, app_gpio_toast_cb_t toast_cb)
     for (int i = 0; i < PIN_COUNT; ++i) {
         lv_obj_t *row = lv_obj_create(pins);
         lv_obj_set_size(row, LV_PCT(100), 54);
+        if (DESKTOP_THEME_TECH) {
+            lv_obj_set_style_bg_color(row, lv_color_hex(MONITOR_SCREEN), 0);
+            lv_obj_set_style_border_color(row, lv_color_hex(MONITOR_BORDER), 0);
+        }
         lv_obj_set_style_pad_all(row, 6, 0);
         lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
         lv_obj_set_flex_align(row, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
@@ -227,6 +265,11 @@ void app_gpio_view_build(lv_obj_t *parent, app_gpio_toast_cb_t toast_cb)
         s_levels[i] = label(row, "0");
         s_outputs[i] = lv_switch_create(row);
         lv_obj_set_size(s_outputs[i], 42, 24);
+        if (DESKTOP_THEME_TECH) {
+            lv_obj_set_style_bg_color(s_outputs[i], lv_color_hex(MONITOR_CONTROL_ACTIVE), LV_PART_MAIN);
+            lv_obj_set_style_bg_color(s_outputs[i], lv_color_hex(MONITOR_CYAN),
+                                      LV_PART_INDICATOR | LV_STATE_CHECKED);
+        }
         lv_obj_add_event_cb(s_outputs[i], output_cb, LV_EVENT_VALUE_CHANGED, (void *)(intptr_t)i);
     }
     lv_obj_t *pwm = desktop_fullscreen_layout_create_panel(
@@ -246,6 +289,7 @@ void app_gpio_view_build(lv_obj_t *parent, app_gpio_toast_cb_t toast_cb)
     s_status = label(pwm, "");
     lv_obj_set_width(s_status, LV_PCT(100));
     s_keyboard = lv_keyboard_create(parent);
+    desktop_theme_style_keyboard(s_keyboard);
     lv_keyboard_set_mode(s_keyboard, LV_KEYBOARD_MODE_NUMBER);
     lv_obj_set_size(s_keyboard, LV_PCT(92), LV_PCT(45));
     lv_obj_align(s_keyboard, LV_ALIGN_BOTTOM_MID, 0, 0);

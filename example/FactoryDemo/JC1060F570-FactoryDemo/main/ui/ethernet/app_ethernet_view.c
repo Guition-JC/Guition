@@ -14,19 +14,20 @@
 #include "lvgl.h"
 #include "desktop_language.h"
 #include "desktop_fullscreen_layout.h"
+#include "desktop_theme.h"
 
 #define L(key) desktop_language_lookup(key)
 
-#define C_SURFACE     lv_color_hex(0xF7FAFD)
-#define C_MUTED       lv_color_hex(0xE2ECF6)
-#define C_INK         lv_color_hex(0x122033)
-#define C_INK_MUTED   lv_color_hex(0x53667B)
-#define C_ACCENT      lv_color_hex(0x147EFB)
-#define C_ACCENT_SOFT lv_color_hex(0xD9EAFF)
-#define C_SUCCESS     lv_color_hex(0x22A96B)
-#define C_WARNING     lv_color_hex(0xED9D33)
-#define C_DANGER      lv_color_hex(0xE05151)
-#define C_DIVIDER     lv_color_hex(0xD9E0E7)
+#define C_SURFACE     DESKTOP_THEME_COLOR(0xF7FAFD, MONITOR_PANEL)
+#define C_MUTED       DESKTOP_THEME_COLOR(0xE2ECF6, MONITOR_CONTROL)
+#define C_INK         DESKTOP_THEME_COLOR(0x122033, MONITOR_TEXT)
+#define C_INK_MUTED   DESKTOP_THEME_COLOR(0x53667B, MONITOR_MUTED)
+#define C_ACCENT      DESKTOP_THEME_COLOR(0x147EFB, MONITOR_CYAN)
+#define C_ACCENT_SOFT DESKTOP_THEME_COLOR(0xD9EAFF, MONITOR_CONTROL_ACTIVE)
+#define C_SUCCESS     DESKTOP_THEME_COLOR(0x22A96B, MONITOR_GAUGE_LOW)
+#define C_WARNING     DESKTOP_THEME_COLOR(0xED9D33, MONITOR_AMBER)
+#define C_DANGER      DESKTOP_THEME_COLOR(0xE05151, MONITOR_OFFLINE_COLOR)
+#define C_DIVIDER     DESKTOP_THEME_COLOR(0xD9E0E7, MONITOR_BORDER)
 
 #define ETHERNET_VIEW_POLL_MS 500U
 #define ETHERNET_VIEW_PEER_DEFAULT "192.0.2.10"
@@ -90,6 +91,7 @@ static lv_obj_t *make_card(lv_obj_t *parent, int32_t x, int32_t y,
 {
     lv_obj_t *card = lv_obj_create(parent);
     style_plain(card, C_SURFACE, 14);
+    desktop_theme_outline(card, C_DIVIDER);
     lv_obj_set_pos(card, x, y);
     lv_obj_set_size(card, width, height);
     return card;
@@ -101,6 +103,7 @@ static lv_obj_t *make_button(lv_obj_t *parent, const char *text, int32_t x, int3
 {
     lv_obj_t *button = lv_button_create(parent);
     style_plain(button, color, 12);
+    desktop_theme_outline(button, C_DIVIDER);
     lv_obj_set_pos(button, x, y);
     lv_obj_set_size(button, width, height);
     lv_obj_set_style_bg_color(button, C_ACCENT_SOFT, LV_STATE_PRESSED);
@@ -734,7 +737,7 @@ void app_ethernet_view_build(lv_obj_t *parent, app_ethernet_toast_cb_t toast_cb)
     s_stop_requested = false;
 
     const desktop_fullscreen_layout_colors_t colors = {
-        .canvas = lv_color_hex(0xDCE8F5),
+        .canvas = DESKTOP_THEME_COLOR(0xDCE8F5, MONITOR_SCREEN),
         .surface = C_SURFACE,
         .ink = C_INK,
         .ink_muted = C_INK_MUTED,
@@ -772,6 +775,7 @@ void app_ethernet_view_build(lv_obj_t *parent, app_ethernet_toast_cb_t toast_cb)
     build_fields(iperf);
 
     s_keyboard = lv_keyboard_create(parent);
+    desktop_theme_style_keyboard(s_keyboard);
     lv_keyboard_set_mode(s_keyboard, LV_KEYBOARD_MODE_NUMBER);
     lv_obj_set_size(s_keyboard, LV_PCT(92), LV_PCT(40));
     lv_obj_align(s_keyboard, LV_ALIGN_BOTTOM_MID, 0, -24);

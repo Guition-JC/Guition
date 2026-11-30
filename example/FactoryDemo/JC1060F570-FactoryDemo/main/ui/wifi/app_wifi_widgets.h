@@ -1,23 +1,25 @@
 #pragma once
 
-#include "lvgl.h"
+#include "desktop_theme.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
 /** @brief Shared Wi-Fi page palette. */
-#define APP_WIFI_C_CANVAS      lv_color_hex(0xDCE8F5)
-#define APP_WIFI_C_SURFACE     lv_color_hex(0xF7FAFD)
-#define APP_WIFI_C_MUTED       lv_color_hex(0xE2ECF6)
-#define APP_WIFI_C_INK         lv_color_hex(0x122033)
-#define APP_WIFI_C_INK_MUTED   lv_color_hex(0x53667B)
-#define APP_WIFI_C_SYSTEM      lv_color_hex(0x101A2B)
-#define APP_WIFI_C_SYSTEM_TEXT lv_color_hex(0xF8FBFF)
-#define APP_WIFI_C_ACCENT      lv_color_hex(0x147EFB)
-#define APP_WIFI_C_ACCENT_SOFT lv_color_hex(0xD9EAFF)
-#define APP_WIFI_C_SUCCESS     lv_color_hex(0x22A96B)
-#define APP_WIFI_C_DANGER      lv_color_hex(0xE05151)
+#define APP_WIFI_DEFAULT_CANVAS_HEX 0xDCE8F5
+#define APP_WIFI_TECH_CANVAS_HEX MONITOR_SCREEN
+#define APP_WIFI_C_CANVAS      DESKTOP_THEME_COLOR(APP_WIFI_DEFAULT_CANVAS_HEX, APP_WIFI_TECH_CANVAS_HEX)
+#define APP_WIFI_C_SURFACE     DESKTOP_THEME_COLOR(0xF7FAFD, MONITOR_PANEL)
+#define APP_WIFI_C_MUTED       DESKTOP_THEME_COLOR(0xE2ECF6, MONITOR_CONTROL)
+#define APP_WIFI_C_INK         DESKTOP_THEME_COLOR(0x122033, MONITOR_TEXT)
+#define APP_WIFI_C_INK_MUTED   DESKTOP_THEME_COLOR(0x53667B, 0xB6C5D6)
+#define APP_WIFI_C_SYSTEM      DESKTOP_THEME_COLOR(0x101A2B, MONITOR_SCREEN)
+#define APP_WIFI_C_SYSTEM_TEXT DESKTOP_THEME_COLOR(0xF8FBFF, MONITOR_TEXT)
+#define APP_WIFI_C_ACCENT      DESKTOP_THEME_COLOR(0x147EFB, MONITOR_CYAN)
+#define APP_WIFI_C_ACCENT_SOFT DESKTOP_THEME_COLOR(0xD9EAFF, MONITOR_CONTROL_ACTIVE)
+#define APP_WIFI_C_BORDER      DESKTOP_THEME_COLOR(0xD9E0E7, MONITOR_BORDER)
+#define APP_WIFI_C_DANGER      DESKTOP_THEME_COLOR(0xE05151, MONITOR_OFFLINE_COLOR)
 
 /**
  * @brief Apply the panel background and corner radius in pixels.

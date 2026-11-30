@@ -1,0 +1,154 @@
+devices:
+  - name: display_lcd
+    chip: st7102
+    type: display_lcd
+    sub_type: rgb_3wire_spi
+    version: 1.0.0
+    dependencies:
+      espressif/esp_lcd_panel_io_additions: "*"
+      guition/esp_lcd_st7102: "*"
+    config:
+      swap_xy: false
+      mirror_x: false
+      mirror_y: false
+      invert_color: false
+      # The factory resets/configures ST7102 before RGB takes over the SPI pins.
+      need_reset: false
+      bits_per_pixel: 16
+      rgb_ele_order: LCD_RGB_ELEMENT_ORDER_RGB
+      frame_format: RGB565_LE
+      io_3wire_spi_config:
+        io_expander_name: ""
+        line_config:
+          cs_io_type: IO_TYPE_GPIO
+          cs_gpio_num: 40
+          scl_io_type: IO_TYPE_GPIO
+          scl_gpio_num: 5
+          sda_io_type: IO_TYPE_GPIO
+          sda_gpio_num: 0
+        expect_clk_speed: 160000
+        spi_mode: 0
+        lcd_cmd_bytes: 1
+        lcd_param_bytes: 1
+        flags:
+          use_dc_bit: true
+          dc_zero_on_data: false
+          lsb_first: false
+          cs_high_active: false
+          del_keep_cs_inactive: true
+      rgb_panel_config:
+        clk_src: LCD_CLK_SRC_DEFAULT
+        data_width: 16
+        in_color_format: LCD_COLOR_FMT_RGB565
+        out_color_format: LCD_COLOR_FMT_RGB565
+        num_fbs: 3
+        bounce_buffer_size_px: 0
+        dma_burst_size: 64
+        hsync_gpio_num: 52
+        vsync_gpio_num: 51
+        de_gpio_num: 50
+        pclk_gpio_num: 48
+        disp_gpio_num: -1
+        # DATA1/2 reuse the command interface's SCK/SDA pins.
+        data_gpio_nums: [4, 5, 0, 1, 6, 7, 35, 15, 14, 13, 12, 11, 10, 9, 8, 53]
+        timings:
+          pclk_hz: 18000000
+          h_res: 480
+          v_res: 480
+          hsync_pulse_width: 2
+          hsync_back_porch: 40
+          hsync_front_porch: 40
+          vsync_pulse_width: 2
+          vsync_back_porch: 14
+          vsync_front_porch: 112
+          flags:
+            hsync_idle_low: false
+            vsync_idle_low: false
+            de_idle_high: false
+            pclk_active_neg: true
+            pclk_idle_high: false
+        flags:
+          fb_in_psram: true
+      lcd_panel_config:
+        reset_gpio_num: 49
+        rgb_ele_order: LCD_RGB_ELEMENT_ORDER_RGB
+        bits_per_pixel: 16
+        flags:
+          reset_active_high: false
+        # Matches the factory's ST7102 IO ownership on success and failure.
+        auto_del_panel_io: true
+
+  - name: lcd_touch
+    chip: st7102
+    type: lcd_touch
+    sub_type: i2c
+    version: default
+    dependencies:
+      guition/esp_lcd_st7102:
+        path: ../esp_lcd_st7102
+    config:
+      io_i2c_config:
+        control_phase_bytes: 1
+        dc_bit_offset: 0
+        lcd_cmd_bits: 16
+        lcd_param_bits: 8
+        scl_speed_hz: 100000
+        transaction_timeout_ms: 50
+        flags:
+          disable_control_phase: true
+      touch_config:
+        x_max: 480
+        y_max: 480
+        rst_gpio_num: 60
+        int_gpio_num: 45
+        levels:
+          reset: 0
+          interrupt: 0
+        flags:
+          swap_xy: false
+          mirror_x: false
+          mirror_y: false
+    peripherals:
+      - i2c_name: i2c_master
+        i2c_addr: 0xAA  # Board Manager uses 8-bit addresses; ST7102 uses 7-bit 0x55.
+
+  - name: lcd_brightness
+    type: ledc_ctrl
+    version: default
+    peripherals:
+      - ledc_name: ledc_backlight
+
+  - name: audio_dac
+    chip: es8389
+    type: audio_codec
+    config:
+      adc_enabled: false
+      dac_enabled: true
+      sys_cfg:
+        no_mclk: true
+      dac_cfg:
+        ref_enable: true
+    peripherals:
+      - pa_name: gpio_pa_control
+        gain: 6
+        active_level: 1
+      - i2s_name: i2s_audio_out
+      - i2c_name: i2c_master
+        address: 0x20
+        frequency: 400000
+
+  - name: audio_adc
+    chip: es8389
+    type: audio_codec
+    config:
+      adc_enabled: true
+      dac_enabled: false
+      sys_cfg:
+        no_mclk: true
+      adc_cfg:
+        label: [FL, FR, RE, NA]
+    peripherals:
+      - i2s_name: i2s_audio_in
+      - i2c_name: i2c_master
+        address: 0x20
+        frequency: 400000

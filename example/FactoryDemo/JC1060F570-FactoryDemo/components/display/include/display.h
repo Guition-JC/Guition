@@ -51,6 +51,12 @@ esp_err_t display_backlight_set(uint8_t percent);
  */
 esp_err_t display_backlight_off(void);
 
+/** True after the driver has successfully applied a nonzero PWM duty. */
+bool display_backlight_is_lit(void);
+
+/** Monotonic sequence of successful PWM brightness changes, including blanking. */
+uint32_t display_backlight_generation(void);
+
 /**
  * @brief Write the applied backlight level to NVS; the level itself is unchanged.
  * @return ESP_OK on success, or an error code on failure.

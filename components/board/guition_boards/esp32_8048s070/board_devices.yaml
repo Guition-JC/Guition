@@ -37,7 +37,7 @@ devices:
           vsync_back_porch: 10
           vsync_front_porch: 22
           flags:
-            pclk_active_neg: false
+            pclk_active_neg: true
         flags:
           fb_in_psram: true
         hsync_gpio_num: 39

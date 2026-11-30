@@ -15,6 +15,7 @@
 #include "desktop_font.h"
 #include "desktop_language.h"
 #include "video_player_service.h"
+#include "desktop_theme.h"
 
 #define L(key) desktop_language_lookup(key)
 #define VIDEO_BYTES_PER_PIXEL 2U
@@ -35,11 +36,11 @@
 #define VIDEO_VOLUME_HUD_HEIGHT 190
 
 #define C_CANVAS lv_color_hex(0x000000)
-#define C_SURFACE lv_color_hex(0x101318)
-#define C_MUTED lv_color_hex(0x28313C)
-#define C_INK lv_color_hex(0xF5F7FA)
-#define C_INK_MUTED lv_color_hex(0xA8B2BF)
-#define C_ACCENT lv_color_hex(0x147EFB)
+#define C_SURFACE DESKTOP_THEME_COLOR(0x101318, MONITOR_PANEL)
+#define C_MUTED DESKTOP_THEME_COLOR(0x28313C, MONITOR_CONTROL)
+#define C_INK DESKTOP_THEME_COLOR(0xF5F7FA, MONITOR_TEXT)
+#define C_INK_MUTED DESKTOP_THEME_COLOR(0xA8B2BF, MONITOR_MUTED)
+#define C_ACCENT DESKTOP_THEME_COLOR(0x147EFB, MONITOR_CYAN)
 #define C_WHITE lv_color_hex(0xFFFFFF)
 
 static const char *const TAG = "VideoView";
@@ -85,6 +86,8 @@ typedef struct {
     bool icons_ready;
     bool active;
     uint32_t last_interaction_tick;
+    uint32_t shown_error_id;
+    esp_err_t setup_error;
     lv_image_dsc_t image_dsc;
 } app_video_view_state_t;
 
@@ -264,9 +267,36 @@ static void reset_frame_geometry(void)
     show_controls();
 }
 
-/**
- * @brief 将待显示帧提交给 LVGL，并归还已释放的显示缓冲区。
- */
+static desktop_text_key_t video_error_text(esp_err_t error)
+{
+    switch (error) {
+    case VIDEO_PLAYER_ERR_FILE_OPEN: return DESKTOP_TEXT_VIDEO_FILE_OPEN_ERROR;
+    case VIDEO_PLAYER_ERR_FILE_READ: return DESKTOP_TEXT_VIDEO_FILE_READ_ERROR;
+    case VIDEO_PLAYER_ERR_CONTAINER: return DESKTOP_TEXT_VIDEO_CONTAINER_ERROR;
+    case VIDEO_PLAYER_ERR_NO_VIDEO_TRACK: return DESKTOP_TEXT_VIDEO_NO_VIDEO_TRACK;
+    case VIDEO_PLAYER_ERR_NO_AUDIO_TRACK: return DESKTOP_TEXT_VIDEO_NO_AUDIO_TRACK;
+    case VIDEO_PLAYER_ERR_VIDEO_CODEC: return DESKTOP_TEXT_VIDEO_FORMAT_ERROR;
+    case VIDEO_PLAYER_ERR_AUDIO_CODEC: return DESKTOP_TEXT_VIDEO_AUDIO_CODEC_ERROR;
+    case VIDEO_PLAYER_ERR_AUDIO_FORMAT: return DESKTOP_TEXT_VIDEO_AUDIO_FORMAT_ERROR;
+    case VIDEO_PLAYER_ERR_VIDEO_DECODE: return DESKTOP_TEXT_VIDEO_DECODE_ERROR;
+    case VIDEO_PLAYER_ERR_AUDIO_DECODE: return DESKTOP_TEXT_VIDEO_AUDIO_DECODE_ERROR;
+    case VIDEO_PLAYER_ERR_AUDIO_OUTPUT: return DESKTOP_TEXT_VIDEO_AUDIO_OUTPUT_ERROR;
+    case VIDEO_PLAYER_ERR_FRAME_TOO_LARGE: return DESKTOP_TEXT_VIDEO_FRAME_TOO_LARGE;
+    case ESP_ERR_INVALID_SIZE: return DESKTOP_TEXT_VIDEO_RESOLUTION_ERROR;
+    case ESP_ERR_NO_MEM: return DESKTOP_TEXT_VIDEO_NO_MEMORY;
+    case ESP_ERR_TIMEOUT: return DESKTOP_TEXT_VIDEO_TIMEOUT;
+    case ESP_ERR_INVALID_STATE: return DESKTOP_TEXT_VIDEO_UNAVAILABLE;
+    default: return DESKTOP_TEXT_VIDEO_ERROR;
+    }
+}
+
+static void show_video_error(esp_err_t error)
+{
+    if (s_video.toast_cb != NULL) {
+        s_video.toast_cb(L(video_error_text(error)));
+    }
+}
+
 static void view_render(void)
 {
     if (!s_video.active) {
@@ -289,6 +319,11 @@ static void view_render(void)
     lv_bar_set_value(s_video.progress, (int32_t)snapshot.position_ms, LV_ANIM_OFF);
 
     set_play_icon(snapshot.status == VIDEO_PLAYER_STATUS_PLAYING);
+    if (snapshot.status == VIDEO_PLAYER_STATUS_ERROR && snapshot.error_id != 0U &&
+        snapshot.error_id != s_video.shown_error_id) {
+        s_video.shown_error_id = snapshot.error_id;
+        show_video_error(snapshot.last_error);
+    }
 }
 
 /**
@@ -341,9 +376,13 @@ static void action_cb(lv_event_t *event)
         if (result == ESP_OK) reset_frame_geometry();
         break;
     case VIDEO_ACTION_PLAY_PAUSE:
-        result = snapshot.status == VIDEO_PLAYER_STATUS_PLAYING
-                     ? video_player_service_pause()
-                     : video_player_service_play();
+        if (s_video.setup_error != ESP_OK) {
+            result = s_video.setup_error;
+        } else {
+            result = snapshot.status == VIDEO_PLAYER_STATUS_PLAYING
+                         ? video_player_service_pause()
+                         : video_player_service_play();
+        }
         break;
     case VIDEO_ACTION_STOP:
         result = video_player_service_stop();
@@ -357,9 +396,11 @@ static void action_cb(lv_event_t *event)
         break;
     }
     if (result != ESP_OK && s_video.toast_cb != NULL) {
-        s_video.toast_cb(snapshot.has_media
-                             ? L(DESKTOP_TEXT_VIDEO_FORMAT_ERROR)
-                             : L(DESKTOP_TEXT_VIDEO_NO_MEDIA));
+        if (result == ESP_ERR_INVALID_STATE && !snapshot.has_media && s_video.setup_error == ESP_OK) {
+            s_video.toast_cb(L(DESKTOP_TEXT_VIDEO_NO_MEDIA));
+        } else {
+            show_video_error(result);
+        }
     }
     view_render();
 }
@@ -427,10 +468,11 @@ void app_video_player_view_build(lv_obj_t *parent,
     }
     uint16_t display_width = 0U;
     uint16_t display_height = 0U;
-    if (display_get_size(&display_width, &display_height) != ESP_OK) {
+    const esp_err_t display = display_get_size(&display_width, &display_height);
+    if (display != ESP_OK) {
         ESP_LOGE(TAG, "read the board panel size failed");
         if (toast_cb != NULL) {
-            toast_cb(L(DESKTOP_TEXT_VIDEO_ERROR));
+            toast_cb(L(video_error_text(display)));
         }
         return;
     }
@@ -442,7 +484,7 @@ void app_video_player_view_build(lv_obj_t *parent,
     s_video.display_width = display_width;
     s_video.display_height = display_height;
     s_video.display_capacity = (uint32_t)display_width * display_height * VIDEO_BYTES_PER_PIXEL;
-    (void)video_player_service_set_display_size(display_width, display_height);
+    esp_err_t setup = video_player_service_set_display_size(display_width, display_height);
     s_video.frame_mutex = xSemaphoreCreateMutex();
     for (size_t i = 0; i < 2U; ++i) {
         s_video.display_buffers[i] = heap_caps_aligned_alloc(
@@ -456,13 +498,15 @@ void app_video_player_view_build(lv_obj_t *parent,
     if (s_video.frame_mutex == NULL || s_video.display_buffers[0] == NULL ||
         s_video.display_buffers[1] == NULL) {
         ESP_LOGE(TAG, "Video frame buffer allocation failed");
-        if (toast_cb != NULL) {
-            toast_cb(L(DESKTOP_TEXT_VIDEO_ERROR));
-        }
-    } else {
-        (void)video_player_service_set_output_buffers(s_video.display_buffers[0],
-                                                      s_video.display_buffers[1],
-                                                      s_video.display_capacity);
+        setup = ESP_ERR_NO_MEM;
+    } else if (setup == ESP_OK) {
+        setup = video_player_service_set_output_buffers(s_video.display_buffers[0],
+                                                       s_video.display_buffers[1],
+                                                       s_video.display_capacity);
+    }
+    s_video.setup_error = setup;
+    if (setup != ESP_OK) {
+        show_video_error(setup);
     }
 
     s_video.surface = lv_obj_create(parent);
@@ -513,7 +557,7 @@ void app_video_player_view_build(lv_obj_t *parent,
     s_video.name = flex_label(info, L(DESKTOP_TEXT_VIDEO_NO_MEDIA), C_INK);
 
     lv_obj_t *bottom = lv_obj_create(s_video.control_panel);
-    style_panel(bottom, C_SURFACE, LV_OPA_TRANSP);
+    style_panel(bottom, C_SURFACE, DESKTOP_THEME_VALUE(LV_OPA_TRANSP, LV_OPA_60));
     lv_obj_set_size(bottom, LV_PCT(96), 20);
     lv_obj_align(bottom, LV_ALIGN_BOTTOM_MID, 0, -10);
     lv_obj_set_flex_flow(bottom, LV_FLEX_FLOW_ROW);
@@ -527,7 +571,8 @@ void app_video_player_view_build(lv_obj_t *parent,
 
     lv_obj_set_style_bg_color(s_video.progress, C_WHITE, LV_PART_MAIN);
     lv_obj_set_style_bg_opa(s_video.progress, LV_OPA_50, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(s_video.progress, C_WHITE, LV_PART_INDICATOR);
+    lv_obj_set_style_bg_color(s_video.progress, DESKTOP_THEME_VALUE(C_WHITE, C_ACCENT),
+                              LV_PART_INDICATOR);
 
     s_video.volume_button = icon_control(s_video.control_panel, VIDEO_ICON_VOLUME,
                                          LV_SYMBOL_AUDIO, volume_button_cb, NULL);
@@ -536,6 +581,7 @@ void app_video_player_view_build(lv_obj_t *parent,
     s_video.volume_hud = lv_obj_create(s_video.control_panel);
     style_panel(s_video.volume_hud, C_SURFACE, LV_OPA_80);
     lv_obj_set_style_radius(s_video.volume_hud, 18, 0);
+    desktop_theme_outline(s_video.volume_hud, lv_color_hex(MONITOR_BORDER));
     lv_obj_set_style_pad_all(s_video.volume_hud, 12, 0);
     lv_obj_set_size(s_video.volume_hud, VIDEO_VOLUME_HUD_WIDTH, VIDEO_VOLUME_HUD_HEIGHT);
     lv_obj_align(s_video.volume_hud, LV_ALIGN_BOTTOM_RIGHT, -22, -104);

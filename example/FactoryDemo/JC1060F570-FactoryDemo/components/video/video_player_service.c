@@ -107,6 +107,7 @@ typedef struct {
     bool restart_requested;
     size_t switch_target;
     esp_err_t last_error;
+    uint32_t error_id;
     video_player_frame_cb_t frame_cb;
     void *frame_context;
 } video_player_service_state_t;
@@ -230,37 +231,45 @@ static void log_stream_info(const char *kind, const esp_extractor_stream_info_t 
     }
 }
 
-static bool stream_is_supported(const esp_extractor_stream_info_t *video,
-                                const esp_extractor_stream_info_t *audio, bool silent)
+static esp_err_t validate_streams(const esp_extractor_stream_info_t *video,
+                                  const esp_extractor_stream_info_t *audio, bool silent)
 {
-    if (video == NULL || (!silent && audio == NULL)) {
-        ESP_LOGE(TAG, "media validation failed: missing video or audio stream info");
-        return false;
-    }
     log_stream_info("video", video);
     if (audio != NULL) log_stream_info("audio", audio);
     if (video->video_info.format != ESP_EXTRACTOR_VIDEO_FORMAT_MJPEG) {
         ESP_LOGE(TAG, "media validation failed: video codec is %s, expected MJPEG",
                  extractor_format_name(video->video_info.format));
-        return false;
+        return VIDEO_PLAYER_ERR_VIDEO_CODEC;
     }
     if (!silent && audio->audio_info.format != ESP_EXTRACTOR_AUDIO_FORMAT_AAC &&
         audio->audio_info.format != ESP_EXTRACTOR_AUDIO_FORMAT_MP3) {
         ESP_LOGE(TAG, "media validation failed: audio codec is %s, expected AAC or MP3",
                  extractor_format_name(audio->audio_info.format));
-        return false;
+        return VIDEO_PLAYER_ERR_AUDIO_CODEC;
     }
     if (video->video_info.width == 0U || video->video_info.height == 0U) {
         ESP_LOGE(TAG, "media validation failed: invalid video resolution %ux%u",
                  video->video_info.width, video->video_info.height);
-        return false;
+        return ESP_ERR_INVALID_SIZE;
     }
     if (!silent && (audio->audio_info.sample_rate == 0U || (audio->audio_info.channel != 1U && audio->audio_info.channel != 2U))) {
         ESP_LOGE(TAG, "media validation failed: invalid audio format rate=%" PRIu32 "Hz channels=%u",
                  audio->audio_info.sample_rate, audio->audio_info.channel);
-        return false;
+        return VIDEO_PLAYER_ERR_AUDIO_FORMAT;
     }
-    return true;
+    return ESP_OK;
+}
+
+static esp_err_t extractor_error(esp_extractor_err_t error, esp_err_t fallback)
+{
+    switch (error) {
+    case ESP_EXTRACTOR_ERR_NO_MEM: return ESP_ERR_NO_MEM;
+    case ESP_EXTRACTOR_ERR_READ:
+    case ESP_EXTRACTOR_ERR_ABORTED: return VIDEO_PLAYER_ERR_FILE_READ;
+    case ESP_EXTRACTOR_ERR_WRONG_HEADER: return VIDEO_PLAYER_ERR_CONTAINER;
+    case ESP_EXTRACTOR_ERR_SKIPPED: return VIDEO_PLAYER_ERR_FRAME_TOO_LARGE;
+    default: return fallback;
+    }
 }
 
 static esp_err_t register_codecs(bool silent)
@@ -269,7 +278,7 @@ static esp_err_t register_codecs(bool silent)
         const esp_extractor_err_t ret = esp_extractor_register_default();
         if (ret != ESP_EXTRACTOR_ERR_OK) {
             ESP_LOGE(TAG, "register extractor failed: ret=%d", ret);
-            return ESP_FAIL;
+            return ret == ESP_EXTRACTOR_ERR_NO_MEM ? ESP_ERR_NO_MEM : ESP_FAIL;
         }
         s_extractors_registered = true;
         ESP_LOGI(TAG, "extractor codecs registered (MP4 enabled=%d)", CONFIG_MP4_EXTRACTOR_SUPPORT);
@@ -279,7 +288,7 @@ static esp_err_t register_codecs(bool silent)
         if (ret != ESP_VC_ERR_OK) {
             ESP_LOGE(TAG, "register video decoders failed: ret=%d (SW MJPEG enabled=%d)",
                      ret, CONFIG_VIDEO_DECODER_SW_MJPEG_SUPPORT);
-            return ESP_FAIL;
+            return ret == ESP_VC_ERR_NO_MEMORY ? ESP_ERR_NO_MEM : ESP_FAIL;
         }
         s_video_decoders_registered = true;
         ESP_LOGI(TAG, "video decoders registered (SW MJPEG=%d, HW MJPEG=%d)",
@@ -290,7 +299,7 @@ static esp_err_t register_codecs(bool silent)
         if (ret != ESP_AUDIO_ERR_OK) {
             ESP_LOGE(TAG, "register audio decoders failed: ret=%d (AAC=%d MP3=%d)",
                      ret, CONFIG_AUDIO_DECODER_AAC_SUPPORT, CONFIG_AUDIO_DECODER_MP3_SUPPORT);
-            return ESP_FAIL;
+            return ret == ESP_AUDIO_ERR_MEM_LACK ? ESP_ERR_NO_MEM : ESP_FAIL;
         }
         s_audio_decoders_registered = true;
         ESP_LOGI(TAG, "audio decoders registered (AAC=%d MP3=%d)",
@@ -321,8 +330,9 @@ static esp_err_t open_extractor(const char *path, video_file_source_t *source,
     } else {
         source->file = fopen(path, "rb");
         if (source->file == NULL) {
-            ESP_LOGE(TAG, "open media file failed: path=%s errno=%d (%s)", path, errno, strerror(errno));
-            return ESP_ERR_NOT_FOUND;
+            const int open_error = errno;
+            ESP_LOGE(TAG, "open media file failed: path=%s errno=%d (%s)", path, open_error, strerror(open_error));
+            return open_error == ENOMEM ? ESP_ERR_NO_MEM : VIDEO_PLAYER_ERR_FILE_OPEN;
         }
         ESP_LOGI(TAG, "open media file: %s", path);
     }
@@ -339,17 +349,13 @@ static esp_err_t open_extractor(const char *path, video_file_source_t *source,
     const esp_extractor_err_t open_ret = esp_extractor_open(config, extractor);
     if (open_ret != ESP_EXTRACTOR_ERR_OK) {
         ESP_LOGE(TAG, "extractor open failed: ret=%d path=%s", open_ret, path);
-        fclose(source->file);
-        source->file = NULL;
-        return ESP_FAIL;
+        return extractor_error(open_ret, VIDEO_PLAYER_ERR_CONTAINER);
     }
     const esp_extractor_err_t parse_ret = esp_extractor_parse_stream(*extractor);
     if (parse_ret != ESP_EXTRACTOR_ERR_OK) {
         ESP_LOGE(TAG, "MP4 parse failed: ret=%d path=%s", parse_ret, path);
-        (void)esp_extractor_close(*extractor);
-        fclose(source->file);
-        source->file = NULL;
-        return ESP_FAIL;
+        if (source->file != NULL && ferror(source->file)) return VIDEO_PLAYER_ERR_FILE_READ;
+        return extractor_error(parse_ret, VIDEO_PLAYER_ERR_CONTAINER);
     }
     esp_extractor_type_t actual_type = ESP_EXTRACTOR_TYPE_NONE;
     (void)esp_extractor_get_extractor_type(*extractor, &actual_type);
@@ -375,44 +381,55 @@ static esp_err_t read_stream_info(esp_extractor_handle_t extractor,
     uint16_t video_count = 0U;
     uint16_t audio_count = 0U;
     esp_extractor_err_t ret = esp_extractor_get_stream_num(extractor, ESP_EXTRACTOR_STREAM_TYPE_VIDEO, &video_count);
-    if (ret != ESP_EXTRACTOR_ERR_OK) {
+    if (ret != ESP_EXTRACTOR_ERR_OK && ret != ESP_EXTRACTOR_ERR_NOT_FOUND) {
         ESP_LOGE(TAG, "get video stream count failed: ret=%d", ret);
-        return ESP_ERR_NOT_SUPPORTED;
+        return extractor_error(ret, VIDEO_PLAYER_ERR_CONTAINER);
     }
+    if (video_count == 0U) {
+        ESP_LOGE(TAG, "media validation failed: MP4 has no video stream");
+        return VIDEO_PLAYER_ERR_NO_VIDEO_TRACK;
+    }
+
     ret = esp_extractor_get_stream_num(extractor, ESP_EXTRACTOR_STREAM_TYPE_AUDIO, &audio_count);
-    if (ret != ESP_EXTRACTOR_ERR_OK) {
-        if (!silent) {
-            ESP_LOGE(TAG, "get audio stream count failed: ret=%d", ret);
-            return ESP_ERR_NOT_SUPPORTED;
-        }
-        audio_count = 0U;
+    if (!silent && ret != ESP_EXTRACTOR_ERR_OK && ret != ESP_EXTRACTOR_ERR_NOT_FOUND) {
+        ESP_LOGE(TAG, "get audio stream count failed: ret=%d", ret);
+        return extractor_error(ret, VIDEO_PLAYER_ERR_CONTAINER);
     }
     ESP_LOGI(TAG, "media streams: video=%u audio=%u", video_count, audio_count);
-    if (video_count == 0U || (!silent && audio_count == 0U)) {
-        ESP_LOGE(TAG, "media validation failed: MP4 must contain both video and audio streams");
-        return ESP_ERR_NOT_SUPPORTED;
+    if (!silent && audio_count == 0U) {
+        ESP_LOGE(TAG, "media validation failed: MP4 has no audio stream");
+        return VIDEO_PLAYER_ERR_NO_AUDIO_TRACK;
     }
     ret = esp_extractor_get_stream_info(extractor, ESP_EXTRACTOR_STREAM_TYPE_VIDEO, 0U, video);
     if (ret != ESP_EXTRACTOR_ERR_OK) {
         ESP_LOGE(TAG, "get video stream info failed: ret=%d", ret);
-        return ESP_ERR_NOT_SUPPORTED;
+        return extractor_error(ret, VIDEO_PLAYER_ERR_CONTAINER);
     }
+    const esp_extractor_stream_info_t *audio_stream = NULL;
     if (audio_count > 0U) {
         ret = esp_extractor_get_stream_info(extractor, ESP_EXTRACTOR_STREAM_TYPE_AUDIO, 0U, audio);
         if (ret != ESP_EXTRACTOR_ERR_OK && !silent) {
             ESP_LOGE(TAG, "get audio stream info failed: ret=%d", ret);
-            return ESP_ERR_NOT_SUPPORTED;
+            return extractor_error(ret, VIDEO_PLAYER_ERR_CONTAINER);
         }
+        if (ret == ESP_EXTRACTOR_ERR_OK) audio_stream = audio;
     }
-    return stream_is_supported(video, audio_count > 0U && ret == ESP_EXTRACTOR_ERR_OK ? audio : NULL,
-                               silent) ? ESP_OK : ESP_ERR_NOT_SUPPORTED;
+    return validate_streams(video, audio_stream, silent);
+}
+
+static void record_playback_error_locked(esp_err_t error)
+{
+    if (s_service.state.status != VIDEO_PLAYER_STATUS_ERROR) {
+        s_service.last_error = error;
+        ++s_service.error_id;
+        (void)video_player_state_apply(&s_service.state, VIDEO_PLAYER_EVENT_ERROR);
+    }
 }
 
 static void set_error_from_task(esp_err_t error)
 {
     if (!lock_service(pdMS_TO_TICKS(VIDEO_PLAYER_LOCK_WAIT_MS))) return;
-    s_service.last_error = error;
-    (void)video_player_state_apply(&s_service.state, VIDEO_PLAYER_EVENT_ERROR);
+    record_playback_error_locked(error);
     unlock_service();
 }
 
@@ -483,7 +500,7 @@ static esp_err_t open_video_decoder(const esp_extractor_stream_info_t *stream, u
     if (open_ret != ESP_VC_ERR_OK) {
         ESP_LOGE(TAG, "open MJPEG decoder failed: ret=%d preferred=hardware selected=%s codec_cc=0x%08" PRIx32,
                  open_ret, mjpeg_decoder_name(config.codec_cc), config.codec_cc);
-        return ESP_FAIL;
+        return open_ret == ESP_VC_ERR_NO_MEMORY ? ESP_ERR_NO_MEM : VIDEO_PLAYER_ERR_VIDEO_DECODE;
     }
 
     uint8_t input_align = 0U;
@@ -493,7 +510,7 @@ static esp_err_t open_video_decoder(const esp_extractor_stream_info_t *stream, u
         ESP_LOGE(TAG, "get %s MJPEG frame alignment failed: ret=%d", mjpeg_decoder_name(config.codec_cc), align_ret);
         (void)esp_video_dec_close(*decoder);
         *decoder = NULL;
-        return ESP_FAIL;
+        return align_ret == ESP_VC_ERR_NO_MEMORY ? ESP_ERR_NO_MEM : VIDEO_PLAYER_ERR_VIDEO_DECODE;
     }
 
     /** The decoder writes straight into the caller-owned display buffers, so nothing is allocated here: only the buffer size requirement is checked. */
@@ -543,14 +560,14 @@ static esp_err_t open_audio_decoder(const esp_extractor_stream_info_t *stream,
         config.type = ESP_AUDIO_TYPE_MP3;
         break;
     default:
-        return ESP_ERR_NOT_SUPPORTED;
+        return VIDEO_PLAYER_ERR_AUDIO_CODEC;
     }
     const esp_audio_err_t ret = esp_audio_dec_open(&config, decoder);
     if (ret != ESP_AUDIO_ERR_OK) {
         ESP_LOGE(TAG, "open %s decoder failed: ret=%d rate=%" PRIu32 "Hz ch=%u",
                  extractor_format_name(stream->audio_info.format), ret,
                  stream->audio_info.sample_rate, stream->audio_info.channel);
-        return ESP_FAIL;
+        return ret == ESP_AUDIO_ERR_MEM_LACK ? ESP_ERR_NO_MEM : VIDEO_PLAYER_ERR_AUDIO_DECODE;
     }
     ESP_LOGI(TAG, "%s decoder ready: rate=%" PRIu32 "Hz ch=%u",
              extractor_format_name(stream->audio_info.format),
@@ -570,11 +587,11 @@ static esp_err_t configure_audio_output(const esp_extractor_stream_info_t *strea
     if (ret != ESP_OK) {
         ESP_LOGE(TAG, "configure audio output failed: ret=%s rate=%" PRIu32 "Hz ch=%u bits=%u",
                  esp_err_to_name(ret), format.sample_rate, format.channel, format.bits_per_sample);
-    } else {
-        ESP_LOGI(TAG, "audio output configured: rate=%" PRIu32 "Hz ch=%u bits=%u",
-                 format.sample_rate, format.channel, format.bits_per_sample);
+        return ret == ESP_ERR_NO_MEM || ret == ESP_ERR_TIMEOUT ? ret : VIDEO_PLAYER_ERR_AUDIO_OUTPUT;
     }
-    return ret;
+    ESP_LOGI(TAG, "audio output configured: rate=%" PRIu32 "Hz ch=%u bits=%u",
+             format.sample_rate, format.channel, format.bits_per_sample);
+    return ESP_OK;
 }
 
 static void restore_audio_output(void)
@@ -653,7 +670,7 @@ static esp_err_t decode_audio(esp_audio_dec_handle_t decoder, esp_extractor_fram
                 ESP_LOGE(TAG, "audio decoder fatal error: ret=%d input_bytes=%" PRIu32
                          " consumed=%" PRIu32 " pts=%" PRIu32,
                          result, frame->frame_size, raw.consumed, frame->pts);
-                return result == ESP_AUDIO_ERR_MEM_LACK ? ESP_ERR_NO_MEM : ESP_FAIL;
+                return result == ESP_AUDIO_ERR_MEM_LACK ? ESP_ERR_NO_MEM : VIDEO_PLAYER_ERR_AUDIO_DECODE;
             }
             ESP_LOGW(TAG, "drop invalid audio frame: ret=%d input_bytes=%" PRIu32
                      " consumed=%" PRIu32 " pts=%" PRIu32,
@@ -671,16 +688,18 @@ static esp_err_t decode_audio(esp_audio_dec_handle_t decoder, esp_extractor_fram
             esp_audio_dec_info_t info = {0};
             if (esp_audio_dec_get_info(decoder, &info) != ESP_AUDIO_ERR_OK || info.bits_per_sample != 16U) {
                 ESP_LOGE(TAG, "invalid decoded PCM format");
-                return ESP_ERR_NOT_SUPPORTED;
+                return VIDEO_PLAYER_ERR_AUDIO_FORMAT;
             }
             uint32_t write_size = 0U;
             const esp_err_t prepared = prepare_audio_pcm(pcm, pcm_capacity, output.decoded_size,
                                                          info.channel, &write_size);
-            if (prepared != ESP_OK) return prepared;
+            if (prepared != ESP_OK) {
+                return prepared == ESP_ERR_NO_MEM ? prepared : VIDEO_PLAYER_ERR_AUDIO_FORMAT;
+            }
             const int write_ret = esp_codec_dev_write(audio_output_get_codec_dev(), *pcm, (int)write_size);
             if (write_ret != ESP_CODEC_DEV_OK) {
                 ESP_LOGE(TAG, "write decoded audio PCM failed: ret=%d bytes=%" PRIu32, write_ret, output.decoded_size);
-                return ESP_FAIL;
+                return VIDEO_PLAYER_ERR_AUDIO_OUTPUT;
             }
             *written += write_size;
         }
@@ -745,11 +764,13 @@ static esp_err_t decode_video(esp_video_dec_handle_t decoder, const uint8_t *dat
     if (result != ESP_VC_ERR_OK || output.decoded_size == 0U) {
         ESP_LOGE(TAG, "MJPEG decode failed: ret=%d input_bytes=%" PRIu32 " consumed=%" PRIu32 " output_bytes=%" PRIu32,
                  result, size, input.consumed, output.decoded_size);
-        return ESP_FAIL;
+        return result == ESP_VC_ERR_NO_MEMORY ? ESP_ERR_NO_MEM : VIDEO_PLAYER_ERR_VIDEO_DECODE;
     }
 
     esp_video_codec_frame_info_t info = {0};
-    if (esp_video_dec_get_frame_info(decoder, &info) != ESP_VC_ERR_OK) return ESP_FAIL;
+    if (esp_video_dec_get_frame_info(decoder, &info) != ESP_VC_ERR_OK) {
+        return VIDEO_PLAYER_ERR_VIDEO_DECODE;
+    }
     if (lock_service(pdMS_TO_TICKS(VIDEO_PLAYER_LOCK_WAIT_MS))) {
         s_service.state.position_ms = pts;
         unlock_service();
@@ -799,8 +820,7 @@ static void signal_playback_error(esp_err_t error)
         return;
     }
     s_service.stop_requested = true;
-    s_service.last_error = error;
-    (void)video_player_state_apply(&s_service.state, VIDEO_PLAYER_EVENT_ERROR);
+    record_playback_error_locked(error);
     unlock_service();
 }
 
@@ -817,12 +837,17 @@ static void video_decode_task(void *argument)
     ESP_LOGI(TAG, "video decode task started on core %d", xPortGetCoreID());
 
     esp_err_t result = decoder != NULL && queue != NULL ? ESP_OK : ESP_ERR_INVALID_STATE;
+    bool decoded_frame = false;
+    bool decode_failed = false;
     while (result == ESP_OK && !task_should_stop_or_pause(NULL)) {
         video_player_video_packet_t packet = {0};
         if (xQueueReceive(queue, &packet, pdMS_TO_TICKS(VIDEO_PLAYER_VIDEO_QUEUE_WAIT_MS)) != pdTRUE) {
             continue;
         }
         if (packet.end_of_stream) {
+            if (decode_failed && !decoded_frame) {
+                result = VIDEO_PLAYER_ERR_VIDEO_DECODE;
+            }
             break;
         }
         uint8_t buffer_index = 0U;
@@ -850,20 +875,22 @@ static void video_decode_task(void *argument)
             continue;
         }
         if (decode_result == ESP_OK) {
+            decoded_frame = true;
             if (lock_service(pdMS_TO_TICKS(VIDEO_PLAYER_LOCK_WAIT_MS))) {
                 ++s_service.video_frames_decoded;
                 unlock_service();
             }
             continue;
         }
-        if (decode_result == ESP_ERR_INVALID_STATE || decode_result == ESP_ERR_INVALID_SIZE) {
-            ESP_LOGE(TAG, "video decode worker cannot continue: pts=%" PRIu32 " error=%s",
-                     packet.pts, esp_err_to_name(decode_result));
-            signal_playback_error(decode_result);
+        if (decode_result == ESP_ERR_INVALID_STATE || decode_result == ESP_ERR_INVALID_SIZE ||
+            decode_result == ESP_ERR_NO_MEM) {
+            ESP_LOGE(TAG, "video decode worker cannot continue: pts=%" PRIu32 " error=%d",
+                     packet.pts, decode_result);
             result = decode_result;
             break;
         }
         if (decode_result == ESP_ERR_TIMEOUT) {
+            decoded_frame = true;
             if (lock_service(pdMS_TO_TICKS(VIDEO_PLAYER_LOCK_WAIT_MS))) {
                 ++s_service.video_frames_dropped;
                 unlock_service();
@@ -873,14 +900,16 @@ static void video_decode_task(void *argument)
         }
 
         /** Discard unsupported MJPEG frames while continuing audio playback. */
+        decode_failed = true;
         if (lock_service(pdMS_TO_TICKS(VIDEO_PLAYER_LOCK_WAIT_MS))) {
             ++s_service.video_frames_dropped;
             unlock_service();
         }
-        ESP_LOGW(TAG, "drop incompatible MJPEG frame: pts=%" PRIu32 " size=%" PRIu32 " error=%s",
-                 packet.pts, packet.size, esp_err_to_name(decode_result));
+        ESP_LOGW(TAG, "drop incompatible MJPEG frame: pts=%" PRIu32 " size=%" PRIu32,
+                 packet.pts, packet.size);
     }
 
+    if (result != ESP_OK) signal_playback_error(result);
     if (decoder != NULL) {
         (void)esp_video_dec_close(decoder);
     }
@@ -889,7 +918,7 @@ static void video_decode_task(void *argument)
         s_service.video_task = NULL;
         unlock_service();
     }
-    ESP_LOGI(TAG, "video decode task stopped on core %d: %s", xPortGetCoreID(), esp_err_to_name(result));
+    ESP_LOGI(TAG, "video decode task stopped on core %d: result=%d", xPortGetCoreID(), result);
     vTaskDelete(NULL);
 }
 
@@ -922,7 +951,7 @@ static esp_err_t start_video_decode_task(esp_video_dec_handle_t decoder)
 static esp_err_t queue_video_frame(const esp_extractor_frame_info_t *frame)
 {
     if (frame == NULL || frame->frame_buffer == NULL || frame->frame_size == 0U) {
-        return ESP_ERR_INVALID_ARG;
+        return VIDEO_PLAYER_ERR_VIDEO_DECODE;
     }
     QueueHandle_t queue = NULL;
     if (lock_service(pdMS_TO_TICKS(VIDEO_PLAYER_LOCK_WAIT_MS))) {
@@ -1077,7 +1106,7 @@ static void playback_task(void *argument)
                      ") does not fit the fixed panel resolution %ux%u",
                      video_info.video_info.width, video_info.video_info.height,
                      padded.width, padded.height, limit_width, limit_height);
-            result = ESP_ERR_NOT_SUPPORTED;
+            result = ESP_ERR_INVALID_SIZE;
         }
     }
     if (result == ESP_OK && !silent) result = configure_audio_output(&audio_info);
@@ -1102,7 +1131,6 @@ static void playback_task(void *argument)
         s_service.height = video_info.video_info.height;
         s_service.fps = video_info.video_info.fps;
         s_service.state.duration_ms = video_info.duration;
-        s_service.last_error = ESP_OK;
         (void)video_player_state_apply(&s_service.state, VIDEO_PLAYER_EVENT_PLAY);
         unlock_service();
     }
@@ -1118,6 +1146,14 @@ static void playback_task(void *argument)
         }
         esp_extractor_frame_info_t frame = {0};
         const esp_extractor_err_t extracted = esp_extractor_read_frame(extractor, &frame);
+        if (source.file != NULL && ferror(source.file)) {
+            if (extracted == ESP_EXTRACTOR_ERR_OK) {
+                (void)esp_extractor_release_frame(extractor, &frame);
+            }
+            ESP_LOGE(TAG, "read media file failed: %s", path);
+            result = VIDEO_PLAYER_ERR_FILE_READ;
+            break;
+        }
         if (extracted == ESP_EXTRACTOR_ERR_EOS) {
             if (lock_service(pdMS_TO_TICKS(VIDEO_PLAYER_LOCK_WAIT_MS))) {
                 (void)video_player_state_apply(&s_service.state, VIDEO_PLAYER_EVENT_EOS);
@@ -1127,7 +1163,7 @@ static void playback_task(void *argument)
         }
         if (extracted != ESP_EXTRACTOR_ERR_OK) {
             ESP_LOGE(TAG, "read MP4 frame failed: ret=%d", extracted);
-            result = ESP_FAIL;
+            result = extractor_error(extracted, VIDEO_PLAYER_ERR_FILE_READ);
             break;
         }
         ESP_LOGD(TAG, "frame: type=%d stream=%u pts=%" PRIu32 " size=%" PRIu32,
@@ -1177,18 +1213,18 @@ static void playback_task(void *argument)
             next_report_us = now_us + 2000000;
         }
         if (result != ESP_OK) {
-            ESP_LOGE(TAG, "frame processing failed: type=%d pts=%" PRIu32 " result=%s",
-                     frame.stream_type, frame.pts, esp_err_to_name(result));
+            ESP_LOGE(TAG, "frame processing failed: type=%d pts=%" PRIu32 " result=%d",
+                     frame.stream_type, frame.pts, result);
             break;
         }
     }
 
 finish:
     if (result != ESP_OK) {
-        ESP_LOGE(TAG, "VideoPlayer task stopped with error: %s (%d)", esp_err_to_name(result), result);
+        ESP_LOGE(TAG, "VideoPlayer task stopped with error: %d", result);
         set_error_from_task(result);
     } else if (lock_service(pdMS_TO_TICKS(VIDEO_PLAYER_LOCK_WAIT_MS))) {
-        if (s_service.stop_requested && s_service.state.name != NULL) {
+        if (s_service.stop_requested && s_service.state.status != VIDEO_PLAYER_STATUS_ERROR) {
             (void)video_player_state_apply(&s_service.state, VIDEO_PLAYER_EVENT_STOP);
         }
         unlock_service();
@@ -1211,9 +1247,9 @@ finish:
         audio_dropped_frames = s_service.audio_frames_dropped;
         unlock_service();
     }
-    ESP_LOGI(TAG, "audio demux/decode task cleanup on core %d: result=%s video_decoded=%" PRIu32
+    ESP_LOGI(TAG, "audio demux/decode task cleanup on core %d: result=%d video_decoded=%" PRIu32
              " video_dropped=%" PRIu32 " audio_decoded=%" PRIu32 " audio_dropped=%" PRIu32,
-             xPortGetCoreID(), esp_err_to_name(result), decoded_frames, dropped_frames,
+             xPortGetCoreID(), result, decoded_frames, dropped_frames,
              audio_decoded_frames, audio_dropped_frames);
     if (!silent) restore_audio_output();
     if (lock_service(pdMS_TO_TICKS(VIDEO_PLAYER_LOCK_WAIT_MS))) {
@@ -1431,6 +1467,7 @@ static esp_err_t start_playback_locked(bool preserve_held_buffers)
     }
     s_service.stop_requested = false;
     s_service.paused = false;
+    s_service.last_error = ESP_OK;
     if (s_service.state.status == VIDEO_PLAYER_STATUS_ENDED ||
         s_service.state.status == VIDEO_PLAYER_STATUS_ERROR) {
         s_service.state.position_ms = 0U;
@@ -1459,8 +1496,7 @@ static void finish_playback_locked(void)
         s_service.restart_requested = false;
         const esp_err_t restarted = start_playback_locked(true);
         if (restarted != ESP_OK) {
-            s_service.last_error = restarted;
-            (void)video_player_state_apply(&s_service.state, VIDEO_PLAYER_EVENT_ERROR);
+            record_playback_error_locked(restarted);
         }
         return;
     }
@@ -1477,8 +1513,7 @@ static void finish_playback_locked(void)
     s_service.fps = 0U;
     const esp_err_t switched = start_playback_locked(true);
     if (switched != ESP_OK) {
-        s_service.last_error = switched;
-        (void)video_player_state_apply(&s_service.state, VIDEO_PLAYER_EVENT_ERROR);
+        record_playback_error_locked(switched);
         ESP_LOGE(TAG, "start selected video failed: %s", esp_err_to_name(switched));
     }
 }
@@ -1597,6 +1632,7 @@ void video_player_service_get_snapshot(video_player_snapshot_t *snapshot)
     snapshot->audio_available = snapshot->has_media && !s_service.silent;
     snapshot->video_available = snapshot->has_media;
     snapshot->last_error = s_service.last_error;
+    snapshot->error_id = s_service.error_id;
     if (snapshot->has_media) (void)snprintf(snapshot->name, sizeof(snapshot->name), "%s", s_service.entries[s_service.selected].name);
     unlock_service();
 }

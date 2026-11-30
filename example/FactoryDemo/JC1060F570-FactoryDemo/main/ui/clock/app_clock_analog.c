@@ -13,6 +13,7 @@
 #include <stdio.h>
 #include <inttypes.h>
 #include "misc/cache/instance/lv_image_cache.h"
+#include "desktop_theme.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -125,11 +126,12 @@ static void maybe_help(void)
     s->modal = lv_obj_create(lv_obj_get_parent(s->parent));
     if (!s->modal) return;
     s_help_shown = true;
-    desktop_fullscreen_layout_style_panel(s->modal, lv_color_hex(0x0E1420), 0);
+    desktop_fullscreen_layout_style_panel(s->modal, DESKTOP_THEME_COLOR(0x0E1420, MONITOR_SCREEN), 0);
     lv_obj_set_size(s->modal, LV_PCT(100), LV_PCT(100));
     lv_obj_clear_flag(s->modal, LV_OBJ_FLAG_GESTURE_BUBBLE | LV_OBJ_FLAG_EVENT_BUBBLE);
     lv_obj_t *panel = lv_obj_create(s->modal);
-    desktop_fullscreen_layout_style_panel(panel, lv_color_hex(0x151C29), 14);
+    desktop_fullscreen_layout_style_panel(panel, DESKTOP_THEME_COLOR(0x151C29, MONITOR_PANEL), 14);
+    desktop_theme_outline(panel, lv_color_hex(MONITOR_BORDER));
     lv_obj_set_size(panel, LV_PCT(90), LV_PCT(88));
     lv_obj_center(panel);
     lv_obj_set_style_pad_all(panel, 20, 0);
@@ -139,14 +141,21 @@ static void maybe_help(void)
     lv_label_set_text(text, message);
     lv_obj_set_width(text, LV_PCT(100));
     lv_obj_set_style_text_font(text, desktop_font_get_primary(), 0);
-    lv_obj_set_style_text_color(text, lv_color_hex(0xE6EEFA), 0);
+    lv_obj_set_style_text_color(text, DESKTOP_THEME_COLOR(0xE6EEFA, MONITOR_TEXT), 0);
     lv_obj_t *button = lv_button_create(s->modal);
     lv_obj_set_size(button, 140, 48);
     lv_obj_align(button, LV_ALIGN_BOTTOM_MID, 0, -12);
-    lv_obj_set_style_bg_color(button, lv_color_hex(0x147EFB), 0);
+    lv_obj_set_style_bg_color(button, DESKTOP_THEME_COLOR(0x147EFB, MONITOR_CONTROL), 0);
+    if (DESKTOP_THEME_TECH) {
+        lv_obj_set_style_bg_color(button, lv_color_hex(MONITOR_CONTROL_ACTIVE), LV_STATE_PRESSED);
+    }
+    desktop_theme_outline(button, lv_color_hex(MONITOR_BORDER));
     lv_obj_add_event_cb(button, help_close, LV_EVENT_CLICKED, NULL);
     lv_obj_t *label = lv_label_create(button);
     lv_obj_set_style_text_font(label, desktop_font_get_primary(), 0);
+    if (DESKTOP_THEME_TECH) {
+        lv_obj_set_style_text_color(label, lv_color_hex(MONITOR_TEXT), 0);
+    }
     lv_label_set_text(label, L(DESKTOP_TEXT_CLOCK_STYLE_DONE));
     lv_obj_center(label);
 }
@@ -333,7 +342,7 @@ void app_clock_analog_step(int direction)
     } else if (!s->loading) {
         s->loading = lv_label_create(lv_obj_get_parent(s->parent));
         lv_obj_set_style_text_font(s->loading, desktop_font_get_primary(), 0);
-        lv_obj_set_style_text_color(s->loading, lv_color_hex(0xE6EEFA), 0);
+        lv_obj_set_style_text_color(s->loading, DESKTOP_THEME_COLOR(0xE6EEFA, MONITOR_TEXT), 0);
         lv_label_set_text(s->loading, L(DESKTOP_TEXT_CLOCK_FACE_LOADING));
         lv_obj_align(s->loading, LV_ALIGN_TOP_MID, 0, 12);
     }

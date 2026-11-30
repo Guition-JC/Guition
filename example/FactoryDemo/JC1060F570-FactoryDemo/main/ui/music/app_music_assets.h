@@ -10,6 +10,9 @@ extern "C" {
 extern const lv_image_dsc_t img_album;
 extern const lv_image_dsc_t img_disc;
 extern const lv_image_dsc_t img_tonearm;
+extern const lv_image_dsc_t tech_img_album;
+extern const lv_image_dsc_t tech_img_disc;
+extern const lv_image_dsc_t tech_img_tonearm;
 
 #ifdef __cplusplus
 }

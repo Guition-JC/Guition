@@ -1,11 +1,12 @@
 #include "i2ctools_view_widgets.h"
+#include "desktop_theme.h"
 
-#define C_CARD lv_color_hex(0xF7FAFD)
-#define C_INK lv_color_hex(0x122033)
-#define C_MUTED lv_color_hex(0x53667B)
-#define C_BUTTON lv_color_hex(0x124E78)
-#define C_BUTTON_TEXT lv_color_hex(0xFFFFFF)
-#define C_ACCENT lv_color_hex(0x0B4F6C)
+#define C_CARD DESKTOP_THEME_COLOR(0xF7FAFD, MONITOR_PANEL)
+#define C_INK DESKTOP_THEME_COLOR(0x122033, MONITOR_TEXT)
+#define C_MUTED DESKTOP_THEME_COLOR(0x53667B, MONITOR_MUTED)
+#define C_BUTTON DESKTOP_THEME_COLOR(0x124E78, MONITOR_CONTROL)
+#define C_ACCENT DESKTOP_THEME_COLOR(0x0B4F6C, MONITOR_CYAN)
+#define C_BUTTON_TEXT DESKTOP_THEME_COLOR(0xFFFFFF, MONITOR_TEXT)
 
 void i2ctools_view_plain(lv_obj_t *obj, lv_color_t color, int radius) {
   lv_obj_remove_style_all(obj);
@@ -31,10 +32,12 @@ static lv_obj_t *make_button(lv_obj_t *parent, const char *text,
                              lv_event_cb_t callback) {
   lv_obj_t *obj = lv_button_create(parent);
   i2ctools_view_plain(obj, C_BUTTON, 10);
+  desktop_theme_outline(obj, lv_color_hex(MONITOR_BORDER));
   lv_obj_set_width(obj, LV_PCT(width_percent > 0 ? width_percent : 100));
   lv_obj_set_height(obj,
                     LV_PCT(height_percent > 0 ? height_percent : 100));
-  lv_obj_set_style_bg_color(obj, C_ACCENT, LV_STATE_PRESSED);
+  lv_obj_set_style_bg_color(obj, DESKTOP_THEME_COLOR(0x0B4F6C, MONITOR_CONTROL_ACTIVE),
+                             LV_STATE_PRESSED);
   lv_obj_add_event_cb(obj, callback, LV_EVENT_CLICKED, NULL);
   lv_obj_t *caption = lv_label_create(obj);
   lv_label_set_text(caption, text);
@@ -52,11 +55,16 @@ lv_obj_t *i2ctools_view_flex_button(lv_obj_t *parent, const char *text,
 static void style_text_field(lv_obj_t *field, const char *placeholder) {
   i2ctools_view_plain(field, C_CARD, 8);
   lv_obj_set_style_border_width(field, 1, 0);
-  lv_obj_set_style_border_color(field, C_ACCENT, 0);
+  lv_obj_set_style_border_color(field, DESKTOP_THEME_COLOR(0x0B4F6C, MONITOR_BORDER), 0);
   lv_obj_set_style_text_color(field, C_INK, 0);
+  if (DESKTOP_THEME_TECH) {
+    lv_obj_set_style_text_color(field, C_MUTED, LV_PART_TEXTAREA_PLACEHOLDER);
+  }
   /** Highlight the active touch input field. */
-  lv_obj_set_style_bg_color(field, lv_color_hex(0xE4F2FF), LV_STATE_PRESSED);
-  lv_obj_set_style_bg_color(field, lv_color_hex(0xFFFFFF), LV_STATE_FOCUSED);
+  lv_obj_set_style_bg_color(field, DESKTOP_THEME_COLOR(0xE4F2FF, MONITOR_CONTROL_ACTIVE),
+                             LV_STATE_PRESSED);
+  lv_obj_set_style_bg_color(field, DESKTOP_THEME_COLOR(0xFFFFFF, MONITOR_CONTROL_ACTIVE),
+                             LV_STATE_FOCUSED);
   lv_obj_set_style_border_color(field, C_ACCENT, LV_STATE_FOCUSED);
   lv_obj_set_style_border_width(field, 3, LV_STATE_FOCUSED);
   lv_obj_set_style_outline_color(field, C_ACCENT, LV_STATE_FOCUSED);

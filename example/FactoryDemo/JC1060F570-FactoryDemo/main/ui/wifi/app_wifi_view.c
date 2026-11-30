@@ -400,6 +400,14 @@ static void render_password(void)
     s_password_field = lv_textarea_create(input_row);
     lv_obj_set_width(s_password_field, LV_PCT(78));
     lv_obj_set_height(s_password_field, LV_PCT(100));
+    lv_obj_set_style_bg_color(s_password_field, C_SURFACE, 0);
+    lv_obj_set_style_text_color(s_password_field, C_INK, 0);
+    lv_obj_set_style_text_color(s_password_field, C_INK_MUTED, LV_PART_TEXTAREA_PLACEHOLDER);
+    lv_obj_set_style_border_color(s_password_field, APP_WIFI_C_BORDER, 0);
+    lv_obj_set_style_border_color(s_password_field, C_ACCENT, LV_STATE_FOCUSED);
+    lv_obj_set_style_border_width(s_password_field, 1, 0);
+    lv_obj_set_style_border_color(s_password_field, C_ACCENT, LV_PART_CURSOR);
+    lv_obj_set_style_radius(s_password_field, 12, 0);
     lv_textarea_set_one_line(s_password_field, true);
     lv_textarea_set_password_mode(s_password_field, ap->authmode != WIFI_AUTH_OPEN);
     lv_textarea_set_placeholder_text(s_password_field,
@@ -418,6 +426,14 @@ static void render_password(void)
     s_keyboard = lv_keyboard_create(form);
     lv_obj_set_width(s_keyboard, LV_PCT(100));
     lv_obj_set_height(s_keyboard, LV_PCT(58));
+    lv_obj_set_style_bg_color(s_keyboard, C_SURFACE, 0);
+    lv_obj_set_style_border_color(s_keyboard, APP_WIFI_C_BORDER, 0);
+    lv_obj_set_style_border_width(s_keyboard, 1, 0);
+    lv_obj_set_style_bg_color(s_keyboard, C_MUTED, LV_PART_ITEMS);
+    lv_obj_set_style_bg_color(s_keyboard, C_ACCENT_SOFT, LV_PART_ITEMS | LV_STATE_PRESSED);
+    lv_obj_set_style_text_color(s_keyboard, C_INK, LV_PART_ITEMS);
+    lv_obj_set_style_border_color(s_keyboard, APP_WIFI_C_BORDER, LV_PART_ITEMS);
+    lv_obj_set_style_border_width(s_keyboard, 1, LV_PART_ITEMS);
     lv_keyboard_set_mode(s_keyboard, LV_KEYBOARD_MODE_TEXT_LOWER);
     lv_obj_add_flag(s_keyboard, LV_OBJ_FLAG_HIDDEN);
     lv_keyboard_set_textarea(s_keyboard, s_password_field);

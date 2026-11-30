@@ -11,19 +11,20 @@
 #include "lvgl.h"
 #include "desktop_language.h"
 #include "desktop_fullscreen_layout.h"
+#include "desktop_theme.h"
 #include "sdkconfig.h"
 #include "serial_terminal.h"
 
 #define L(key) desktop_language_lookup(key)
 
-#define C_SURFACE     lv_color_hex(0xF7FAFD)
-#define C_MUTED       lv_color_hex(0xE2ECF6)
-#define C_INK         lv_color_hex(0x122033)
-#define C_SYSTEM      lv_color_hex(0x101A2B)
-#define C_SYSTEM_TEXT lv_color_hex(0xF8FBFF)
-#define C_ACCENT      lv_color_hex(0x147EFB)
-#define C_ACCENT_SOFT lv_color_hex(0xD9EAFF)
-#define C_DIVIDER     lv_color_hex(0xD9E0E7)
+#define C_SURFACE     DESKTOP_THEME_COLOR(0xF7FAFD, MONITOR_PANEL)
+#define C_MUTED       DESKTOP_THEME_COLOR(0xE2ECF6, MONITOR_CONTROL)
+#define C_INK         DESKTOP_THEME_COLOR(0x122033, MONITOR_TEXT)
+#define C_SYSTEM      DESKTOP_THEME_COLOR(0x101A2B, MONITOR_PANEL)
+#define C_SYSTEM_TEXT DESKTOP_THEME_COLOR(0xF8FBFF, MONITOR_TEXT)
+#define C_ACCENT      DESKTOP_THEME_COLOR(0x147EFB, MONITOR_CYAN)
+#define C_ACCENT_SOFT DESKTOP_THEME_COLOR(0xD9EAFF, MONITOR_CONTROL_ACTIVE)
+#define C_DIVIDER     DESKTOP_THEME_COLOR(0xD9E0E7, MONITOR_BORDER)
 
 #define C_SERIAL_RX  lv_color_hex(0x4CC9F0)
 #define C_SERIAL_TX  lv_color_hex(0xF4A261)
@@ -268,10 +269,10 @@ void app_serial_ui_build(lv_obj_t *body, lv_obj_t *screen, app_serial_toast_cb_t
     }
     s_show_toast = show_toast;
     const desktop_fullscreen_layout_colors_t colors = {
-        .canvas = lv_color_hex(0xDCE8F5),
+        .canvas = DESKTOP_THEME_COLOR(0xDCE8F5, MONITOR_SCREEN),
         .surface = C_SURFACE,
         .ink = C_INK,
-        .ink_muted = lv_color_hex(0x53667B),
+        .ink_muted = DESKTOP_THEME_COLOR(0x53667B, MONITOR_MUTED),
     };
     desktop_fullscreen_layout_t layout;
     if (!desktop_fullscreen_layout_create(body, &colors, "", "", "", &layout)) {
@@ -296,6 +297,11 @@ void app_serial_ui_build(lv_obj_t *body, lv_obj_t *screen, app_serial_toast_cb_t
     lv_obj_set_style_pad_row(controls, 10, 0);
     s_input = lv_textarea_create(controls);
     style_surface(s_input, C_SURFACE, 10);
+    if (DESKTOP_THEME_TECH) {
+        lv_obj_set_style_text_color(s_input, C_INK, 0);
+        lv_obj_set_style_text_color(s_input, lv_color_hex(MONITOR_MUTED), LV_PART_TEXTAREA_PLACEHOLDER);
+        lv_obj_set_style_border_color(s_input, C_ACCENT, LV_STATE_FOCUSED);
+    }
     lv_obj_set_width(s_input, LV_PCT(100));
     lv_textarea_set_one_line(s_input, true);
     lv_obj_set_height(s_input, SERIAL_INPUT_HEIGHT);
@@ -336,6 +342,7 @@ void app_serial_ui_build(lv_obj_t *body, lv_obj_t *screen, app_serial_toast_cb_t
     lv_obj_set_width(clear, LV_PCT(100));
 
     s_keyboard = lv_keyboard_create(screen);
+    desktop_theme_style_keyboard(s_keyboard);
     lv_obj_set_size(s_keyboard, LV_PCT(92), LV_PCT(40));
     lv_obj_align(s_keyboard, LV_ALIGN_BOTTOM_MID, 0, -24);
     lv_keyboard_set_textarea(s_keyboard, s_input);

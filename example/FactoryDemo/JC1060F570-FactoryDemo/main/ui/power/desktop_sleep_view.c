@@ -14,6 +14,9 @@
 #include "freertos/semphr.h"
 #include "app_clock_view.h"
 #include "desktop_big_buffer.h"
+#include "desktop_font.h"
+#include "desktop_language.h"
+#include "monitor_standby.h"
 #include "photo_catalog.h"
 #include "standby_prefs.h"
 #include "video_player_service.h"
@@ -26,6 +29,7 @@ static lv_obj_t *s_overlay;
 static lv_obj_t *s_image;
 static lv_timer_t *s_timer;
 static bool s_owns_clock;
+static bool s_owns_monitor;
 static standby_mode_t s_mode;
 static uint16_t s_width;
 static uint16_t s_height;
@@ -266,10 +270,15 @@ static bool start_video(void)
 void desktop_sleep_view_refresh(void)
 {
     if (s_owns_clock) app_clock_view_refresh_sleep();
+    if (s_owns_monitor) monitor_standby_refresh();
 }
 
 void desktop_sleep_view_destroy(void)
 {
+    if (s_owns_monitor) {
+        monitor_standby_close();
+        s_owns_monitor = false;
+    }
     if (s_owns_clock) {
         app_clock_view_destroy();
         s_owns_clock = false;
@@ -324,6 +333,11 @@ void desktop_sleep_view_build(lv_obj_t *parent, uint16_t screen_width, uint16_t 
         if (s_timer == NULL) show_clock();
     } else if (s_mode == STANDBY_VIDEO) {
         if (!start_video()) show_clock();
+    } else if (s_mode == STANDBY_PCMONITOR) {
+        s_owns_monitor = monitor_standby_open(
+            s_overlay, desktop_language_current() == DESKTOP_LANGUAGE_CHINESE,
+            desktop_font_get_primary());
+        if (!s_owns_monitor) show_clock();
     } else {
         show_clock();
     }
@@ -332,6 +346,7 @@ void desktop_sleep_view_build(lv_obj_t *parent, uint16_t screen_width, uint16_t 
 
 bool desktop_sleep_view_is_built(void)
 {
-    return s_overlay != NULL && (s_owns_clock || (s_mode == STANDBY_PHOTOS && s_image != NULL) ||
+    return s_overlay != NULL && (s_owns_clock || s_owns_monitor ||
+                                 (s_mode == STANDBY_PHOTOS && s_image != NULL) ||
                                  (s_mode == STANDBY_VIDEO && s_timer != NULL));
 }

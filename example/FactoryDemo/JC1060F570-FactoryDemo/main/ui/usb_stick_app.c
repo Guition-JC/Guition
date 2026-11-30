@@ -5,21 +5,20 @@
 
 #include "desktop_font.h"
 #include "desktop_fullscreen_layout.h"
+#include "desktop_theme.h"
 
-#define C_CANVAS lv_color_hex(0xDCE8F5)
-#define C_SURFACE lv_color_hex(0xF7FAFD)
-#define C_MUTED lv_color_hex(0xE2ECF6)
-#define C_INK lv_color_hex(0x122033)
-#define C_INK_MUTED lv_color_hex(0x53667B)
-#define C_SYSTEM lv_color_hex(0x101A2B)
-#define C_SYSTEM_TEXT lv_color_hex(0xF8FBFF)
-#define C_ACCENT lv_color_hex(0x147EFB)
-#define C_ACCENT_SOFT lv_color_hex(0xD9EAFF)
-#define C_SUCCESS lv_color_hex(0x22A96B)
-#define C_WARNING_BG lv_color_hex(0xFFF3CD)
-#define C_WARNING_INK lv_color_hex(0x7A5200)
-#define C_DANGER lv_color_hex(0xE05151)
-#define C_DIVIDER lv_color_hex(0xD9E0E7)
+#define C_CANVAS DESKTOP_THEME_COLOR(0xDCE8F5, MONITOR_SCREEN)
+#define C_SURFACE DESKTOP_THEME_COLOR(0xF7FAFD, MONITOR_PANEL)
+#define C_MUTED DESKTOP_THEME_COLOR(0xE2ECF6, MONITOR_CONTROL)
+#define C_INK DESKTOP_THEME_COLOR(0x122033, MONITOR_TEXT)
+#define C_INK_MUTED DESKTOP_THEME_COLOR(0x53667B, MONITOR_MUTED)
+#define C_ACCENT DESKTOP_THEME_COLOR(0x147EFB, MONITOR_CYAN)
+#define C_ACCENT_SOFT DESKTOP_THEME_COLOR(0xD9EAFF, MONITOR_CONTROL_ACTIVE)
+#define C_SUCCESS DESKTOP_THEME_COLOR(0x22A96B, MONITOR_GAUGE_LOW)
+#define C_WARNING_BG DESKTOP_THEME_COLOR(0xFFF3CD, 0x302414)
+#define C_WARNING_INK DESKTOP_THEME_COLOR(0x7A5200, MONITOR_AMBER)
+#define C_DANGER DESKTOP_THEME_COLOR(0xE05151, MONITOR_OFFLINE_COLOR)
+#define C_DIVIDER DESKTOP_THEME_COLOR(0xD9E0E7, MONITOR_BORDER)
 
 #define ARRAY_SIZE(values) (sizeof(values) / sizeof((values)[0]))
 
@@ -116,6 +115,7 @@ static lv_obj_t *make_button(lv_obj_t *parent, const char *text,
 {
     lv_obj_t *button = lv_button_create(parent);
     style_plain(button, C_MUTED, 12);
+    desktop_theme_outline(button, C_DIVIDER);
     lv_obj_set_style_bg_color(button, C_ACCENT_SOFT, LV_STATE_PRESSED);
     lv_obj_set_style_border_color(button, C_ACCENT, LV_STATE_FOCUSED);
     lv_obj_set_style_border_width(button, 2, LV_STATE_FOCUSED);
@@ -270,8 +270,12 @@ static bool build_page(usb_stick_app_t *app, lv_obj_t *parent)
         app->action_buttons[i] = make_button(actions, names[i], &app->bindings[kinds[i]], NULL);
         lv_obj_set_size(app->action_buttons[i], LV_PCT(100), 60);
         if (i == 3) {
-            lv_obj_set_style_bg_color(app->action_buttons[i], C_DANGER, 0);
-            lv_obj_set_style_text_color(app->action_buttons[i], C_SYSTEM_TEXT, 0);
+            lv_obj_set_style_bg_color(app->action_buttons[i],
+                                      DESKTOP_THEME_VALUE(C_DANGER, lv_color_hex(0x36192D)), 0);
+            if (!DESKTOP_THEME_TECH) {
+                lv_obj_set_style_text_color(app->action_buttons[i], lv_color_hex(0xF8FBFF), 0);
+            }
+            desktop_theme_outline(app->action_buttons[i], C_DANGER);
         }
     }
     return true;
@@ -382,10 +386,18 @@ bool usb_stick_app_render(usb_stick_app_t *app, const usb_stick_ui_view_model_t 
                 idle && model->permissions.select_device);
     set_enabled(app->role_buttons[1], &app->bindings[USB_STICK_UI_INTENT_SELECT_HOST],
                 idle && model->permissions.select_host);
-    lv_obj_set_style_bg_color(app->role_buttons[0], model->role == USB_STICK_UI_ROLE_DEVICE ? C_ACCENT : C_MUTED, 0);
-    lv_obj_set_style_bg_color(app->role_buttons[1], model->role == USB_STICK_UI_ROLE_HOST ? C_ACCENT : C_MUTED, 0);
-    lv_obj_set_style_text_color(app->role_labels[0], model->role == USB_STICK_UI_ROLE_DEVICE ? C_SURFACE : C_INK, 0);
-    lv_obj_set_style_text_color(app->role_labels[1], model->role == USB_STICK_UI_ROLE_HOST ? C_SURFACE : C_INK, 0);
+    const bool device_selected = model->role == USB_STICK_UI_ROLE_DEVICE;
+    const bool host_selected = model->role == USB_STICK_UI_ROLE_HOST;
+    const lv_color_t selected_bg = DESKTOP_THEME_VALUE(C_ACCENT, C_ACCENT_SOFT);
+    const lv_color_t selected_text = DESKTOP_THEME_VALUE(C_SURFACE, C_ACCENT);
+    lv_obj_set_style_bg_color(app->role_buttons[0], device_selected ? selected_bg : C_MUTED, 0);
+    lv_obj_set_style_bg_color(app->role_buttons[1], host_selected ? selected_bg : C_MUTED, 0);
+    if (DESKTOP_THEME_TECH) {
+        lv_obj_set_style_outline_color(app->role_buttons[0], device_selected ? C_ACCENT : C_DIVIDER, 0);
+        lv_obj_set_style_outline_color(app->role_buttons[1], host_selected ? C_ACCENT : C_DIVIDER, 0);
+    }
+    lv_obj_set_style_text_color(app->role_labels[0], device_selected ? selected_text : C_INK, 0);
+    lv_obj_set_style_text_color(app->role_labels[1], host_selected ? selected_text : C_INK, 0);
     const bool host_io_idle = model->state == USB_STICK_UI_STATE_ACTIVE &&
                               model->role == USB_STICK_UI_ROLE_HOST && model->media_mounted && !model->operation_busy;
     const bool can_stop = model->permissions.stop &&

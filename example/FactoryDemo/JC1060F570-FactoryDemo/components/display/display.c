@@ -1,5 +1,6 @@
 #include <inttypes.h>
 #include <string.h>
+#include <stdatomic.h>
 #include "driver/ledc.h"
 #include "esp_log.h"
 #include "esp_err.h"
@@ -24,8 +25,9 @@ static dev_display_lcd_handles_t *lcd_handle;
 static dev_lcd_touch_handles_t *touch_handle;
 static uint16_t s_screen_width;
 static uint16_t s_screen_height;
-static uint8_t s_backlight_percent;
-static bool s_backlight_ready;
+static atomic_uchar s_backlight_percent;
+static atomic_uint s_applied_backlight_duty = UINT32_MAX;
+static atomic_uint s_backlight_generation;
 
 esp_err_t display_init(void)
 {
@@ -178,7 +180,21 @@ static esp_err_t backlight_write_duty(uint32_t duty)
         ESP_LOGW(TAG, "Backlight duty update failed: %s", esp_err_to_name(ret));
         return ret;
     }
+    if (atomic_exchange(&s_applied_backlight_duty, duty) != duty) {
+        atomic_fetch_add(&s_backlight_generation, 1);
+    }
     return ESP_OK;
+}
+
+bool display_backlight_is_lit(void)
+{
+    const uint32_t duty = atomic_load(&s_applied_backlight_duty);
+    return duty != UINT32_MAX && duty != 0;
+}
+
+uint32_t display_backlight_generation(void)
+{
+    return atomic_load(&s_backlight_generation);
 }
 
 /**
@@ -222,8 +238,7 @@ esp_err_t display_backlight_set(uint8_t percent)
         return ret;
     }
 
-    s_backlight_percent = clamped;
-    s_backlight_ready = true;
+    atomic_store(&s_backlight_percent, clamped);
     return ESP_OK;
 }
 
@@ -234,7 +249,8 @@ esp_err_t display_backlight_off(void)
 
 esp_err_t display_backlight_persist(void)
 {
-    if (!s_backlight_ready) {
+    const uint8_t percent = display_backlight_get();
+    if (percent == 0) {
         return ESP_ERR_INVALID_STATE;
     }
 
@@ -244,13 +260,13 @@ esp_err_t display_backlight_persist(void)
         ESP_LOGW(TAG, "Backlight preference store unavailable: %s", esp_err_to_name(ret));
         return ret;
     }
-    ret = nvs_set_u8(handle, BACKLIGHT_NVS_KEY, s_backlight_percent);
+    ret = nvs_set_u8(handle, BACKLIGHT_NVS_KEY, percent);
     if (ret == ESP_OK) {
         ret = nvs_commit(handle);
     }
     nvs_close(handle);
     if (ret != ESP_OK) {
-        ESP_LOGW(TAG, "Storing backlight %u failed: %s", (unsigned)s_backlight_percent,
+        ESP_LOGW(TAG, "Storing backlight %u failed: %s", (unsigned)percent,
                  esp_err_to_name(ret));
     }
     return ret;
@@ -270,14 +286,14 @@ esp_err_t display_backlight_init(void)
 
     const esp_err_t ret = display_backlight_set(stored);
     if (ret == ESP_OK) {
-        ESP_LOGI(TAG, "Backlight level %u%%", (unsigned)s_backlight_percent);
+        ESP_LOGI(TAG, "Backlight level %u%%", (unsigned)display_backlight_get());
     }
     return ret;
 }
 
 uint8_t display_backlight_get(void)
 {
-    return s_backlight_ready ? s_backlight_percent : 0U;
+    return atomic_load(&s_backlight_percent);
 }
 
 bool lvgl_display_lock(int timeout_ms)

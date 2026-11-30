@@ -10,7 +10,8 @@ void app_wifi_style_panel(lv_obj_t *object, lv_color_t color, int radius)
 {
     lv_obj_set_style_bg_color(object, color, 0);
     lv_obj_set_style_bg_opa(object, LV_OPA_COVER, 0);
-    lv_obj_set_style_border_width(object, 0, 0);
+    lv_obj_set_style_border_color(object, APP_WIFI_C_BORDER, 0);
+    lv_obj_set_style_border_width(object, radius > 0 ? 1 : 0, 0);
     lv_obj_set_style_radius(object, radius, 0);
     lv_obj_set_style_pad_all(object, 0, 0);
     lv_obj_clear_flag(object, LV_OBJ_FLAG_SCROLLABLE);
@@ -53,6 +54,10 @@ lv_obj_t *app_wifi_make_button(lv_obj_t *parent, const char *text, int x, int y,
     lv_obj_set_pos(button, x, y);
     lv_obj_set_size(button, width, height);
     lv_obj_set_style_bg_color(button, APP_WIFI_C_ACCENT_SOFT, LV_STATE_PRESSED);
+    lv_obj_set_style_border_color(button, APP_WIFI_C_ACCENT, LV_STATE_PRESSED);
+    lv_obj_set_style_bg_color(button, APP_WIFI_C_SURFACE, LV_STATE_DISABLED);
+    lv_obj_set_style_border_opa(button, LV_OPA_40, LV_STATE_DISABLED);
+    lv_obj_set_style_opa(button, LV_OPA_60, LV_STATE_DISABLED);
     if (callback != NULL) {
         lv_obj_add_event_cb(button, callback, LV_EVENT_CLICKED, user_data);
     }

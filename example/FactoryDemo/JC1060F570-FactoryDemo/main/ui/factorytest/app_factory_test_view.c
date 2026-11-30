@@ -25,21 +25,22 @@
 #include "wifi_service.h"
 #include "lwip/inet.h"
 #include "sdkconfig.h"
+#include "desktop_theme.h"
 
 #define L(key) desktop_language_lookup(key)
 
 #define FT_TAG "FactoryTest"
 
-#define C_CANVAS      lv_color_hex(0xDCE8F5)
-#define C_SURFACE     lv_color_hex(0xF7FAFD)
-#define C_INK         lv_color_hex(0x122033)
-#define C_INK_MUTED   lv_color_hex(0x53667B)
-#define C_ACCENT      lv_color_hex(0x147EFB)
-#define C_ACCENT_SOFT lv_color_hex(0xD9EAFF)
-#define C_SUCCESS     lv_color_hex(0x22A96B)
-#define C_DANGER      lv_color_hex(0xE05151)
-#define C_WARNING     lv_color_hex(0xED9D33)
-#define C_DIVIDER     lv_color_hex(0xD9E0E7)
+#define C_CANVAS      DESKTOP_THEME_COLOR(0xDCE8F5, MONITOR_SCREEN)
+#define C_SURFACE     DESKTOP_THEME_COLOR(0xF7FAFD, MONITOR_PANEL)
+#define C_INK         DESKTOP_THEME_COLOR(0x122033, MONITOR_TEXT)
+#define C_INK_MUTED   DESKTOP_THEME_COLOR(0x53667B, MONITOR_MUTED)
+#define C_ACCENT      DESKTOP_THEME_COLOR(0x147EFB, MONITOR_CYAN)
+#define C_ACCENT_SOFT DESKTOP_THEME_COLOR(0xD9EAFF, MONITOR_CONTROL_ACTIVE)
+#define C_SUCCESS     DESKTOP_THEME_COLOR(0x22A96B, MONITOR_GAUGE_LOW)
+#define C_DANGER      DESKTOP_THEME_COLOR(0xE05151, MONITOR_OFFLINE_COLOR)
+#define C_WARNING     DESKTOP_THEME_COLOR(0xED9D33, MONITOR_AMBER)
+#define C_DIVIDER     DESKTOP_THEME_COLOR(0xD9E0E7, MONITOR_BORDER)
 
 #define FT_LEFT_PERCENT 58
 #define FT_COLUMN_GAP 16
@@ -142,6 +143,9 @@ static void ft_style_plain(lv_obj_t *object, lv_color_t background, int32_t radi
     lv_obj_set_style_border_width(object, 0, 0);
     lv_obj_set_style_shadow_width(object, 0, 0);
     lv_obj_set_style_pad_all(object, 0, 0);
+    if (radius > 0) {
+        desktop_theme_outline(object, C_DIVIDER);
+    }
 }
 
 static lv_obj_t *ft_label(lv_obj_t *parent, const char *text, lv_color_t color)
@@ -1160,6 +1164,13 @@ static lv_obj_t *ft_build_menu_row(lv_obj_t *parent, ft_item_t item)
         s_duration_field = lv_textarea_create(row);
         lv_obj_set_size(s_duration_field, FT_DURATION_FIELD_WIDTH, 40);
         lv_obj_align(s_duration_field, LV_ALIGN_RIGHT_MID, -(FT_ACTION_BUTTON_WIDTH + 10), 0);
+        if (DESKTOP_THEME_TECH) {
+            lv_obj_set_style_bg_color(s_duration_field, C_CANVAS, 0);
+            lv_obj_set_style_text_color(s_duration_field, C_INK, 0);
+            lv_obj_set_style_border_color(s_duration_field, C_DIVIDER, 0);
+            lv_obj_set_style_border_color(s_duration_field, C_ACCENT, LV_STATE_FOCUSED);
+            lv_obj_set_style_border_color(s_duration_field, C_ACCENT, LV_PART_CURSOR);
+        }
         lv_textarea_set_one_line(s_duration_field, true);
         lv_textarea_set_max_length(s_duration_field, 2);
         lv_textarea_set_accepted_chars(s_duration_field, "0123456789");
@@ -1243,7 +1254,7 @@ static void ft_build_dialog(void)
         return;
     }
     s_dialog = lv_obj_create(s_parent);
-    ft_style_plain(s_dialog, lv_color_hex(0x0B1220), 0);
+    ft_style_plain(s_dialog, DESKTOP_THEME_COLOR(0x0B1220, MONITOR_SCREEN), 0);
     lv_obj_set_style_bg_opa(s_dialog, LV_OPA_50, 0);
     lv_obj_set_size(s_dialog, LV_PCT(100), LV_PCT(100));
     lv_obj_set_pos(s_dialog, 0, 0);
@@ -1263,12 +1274,14 @@ static void ft_build_dialog(void)
     lv_obj_set_width(message, FT_DIALOG_WIDTH - 48);
     lv_obj_set_style_text_align(message, LV_TEXT_ALIGN_CENTER, 0);
 
-    lv_obj_t *cancel = ft_button(card, L(DESKTOP_TEXT_FACTORY_CANCEL), C_ACCENT_SOFT,
+    const lv_color_t cancel_color = DESKTOP_THEME_VALUE(C_ACCENT_SOFT, lv_color_hex(MONITOR_CONTROL));
+    lv_obj_t *cancel = ft_button(card, L(DESKTOP_TEXT_FACTORY_CANCEL), cancel_color,
                                  ft_sd_cancel_cb, NULL);
     lv_obj_set_size(cancel, 176, 52);
     lv_obj_align(cancel, LV_ALIGN_BOTTOM_LEFT, 30, -28);
 
-    lv_obj_t *confirm = ft_button(card, L(DESKTOP_TEXT_FACTORY_CONFIRM), C_ACCENT,
+    const lv_color_t confirm_color = DESKTOP_THEME_VALUE(C_ACCENT, C_ACCENT_SOFT);
+    lv_obj_t *confirm = ft_button(card, L(DESKTOP_TEXT_FACTORY_CONFIRM), confirm_color,
                                   ft_sd_confirm_cb, NULL);
     lv_obj_set_size(confirm, 176, 52);
     lv_obj_align(confirm, LV_ALIGN_BOTTOM_RIGHT, -30, -28);
@@ -1280,6 +1293,7 @@ static void ft_build_keyboard(void)
         return;
     }
     s_keyboard = lv_keyboard_create(s_parent);
+    desktop_theme_style_keyboard(s_keyboard);
     lv_obj_set_width(s_keyboard, LV_PCT(60));
     lv_obj_set_height(s_keyboard, LV_PCT(45));
     lv_obj_align(s_keyboard, LV_ALIGN_BOTTOM_MID, 0, 0);

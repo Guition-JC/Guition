@@ -2,6 +2,8 @@
 
 #include <string.h>
 
+#include "desktop_theme.h"
+
 #define DESKTOP_FULLSCREEN_SAFE_X_PERCENT 2
 #define DESKTOP_FULLSCREEN_SAFE_TOP_PERCENT 3
 #define DESKTOP_FULLSCREEN_SAFE_BOTTOM_PERCENT 2
@@ -155,6 +157,9 @@ lv_obj_t *desktop_fullscreen_layout_create_panel(lv_obj_t *parent,
     }
     lv_obj_t *panel = lv_obj_create(parent);
     desktop_fullscreen_layout_style_panel(panel, background, radius);
+    if (radius > 0) {
+        desktop_theme_outline(panel, lv_color_hex(MONITOR_BORDER));
+    }
     if (width_percent > 0) {
         lv_obj_set_width(panel, LV_PCT(width_percent));
     } else {

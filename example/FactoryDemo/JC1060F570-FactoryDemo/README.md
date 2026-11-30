@@ -52,7 +52,7 @@ Exit the monitor with `Ctrl+]`. Use the full `flash` command for initial program
 - Navigate the touch-screen desktop to open Clock, Settings, Wi-Fi, Ethernet, Music, Video, Photo, Spectrum and AI Chat, as well as factory test, GPIO, I2C, serial and USB tools.
 - In **Wi-Fi**, scan and select a network or start QR-code provisioning. For provisioning, connect the phone to the device's access point and open the provisioning page. If a connection attempt fails, start a new QR-code provisioning session on the device.
 - Once the device has an IP address, open `http://<device-ip>/` from the same network for web settings; the weather configuration page is at `/weather`. The settings server yields port 80 while provisioning is active. Use these pages only on a trusted network: they do not require authentication.
-- **Settings** provides controls such as language, brightness, volume, time and standby. Standby can display a clock, photos or video.
+- **Settings** provides controls such as language, brightness, volume, time and standby. Standby can display a clock, photos, video, or the PCMonitor overview. The overview uses the saved monitor server settings.
 - For removable media, place files in `music/`, `image/` and `video/` on the SD card. The video player accepts MP4 files containing MJPEG video with AAC or MP3 audio; an MP4 extension alone does not guarantee a supported codec. Music also supports a Classic Bluetooth audio source.
 
 ## Project layout

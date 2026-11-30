@@ -5,33 +5,23 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>JC1060 Settings</title>
   <style>
-    :root { color-scheme: light; font-family: system-ui, -apple-system, sans-serif; background: #eef5fb; color: #101a2b; }
     body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 20px; box-sizing: border-box; }
-    main { box-sizing: border-box; width: min(100%, 520px); background: #fff; border-radius: 22px; padding: 26px; box-shadow: 0 16px 45px #a5bad155; }
     header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
     h1 { margin: 0; font-size: 24px; }
-    h2 { margin: 26px 0 8px; font-size: 13px; letter-spacing: .06em; text-transform: uppercase; color: #53667b; }
     .langs button { padding: 7px 11px; font-size: 14px; }
     .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 12px 0; }
     .row > span:first-child { font-weight: 600; }
     input[type=range] { width: 100%; margin: 0 0 4px; }
-    input[type=text], input[type=password], select { width: 100%; box-sizing: border-box; border: 1px solid #c9d8e7; border-radius: 12px; padding: 11px 12px; font-size: 16px; }
-    button { border: 0; border-radius: 12px; padding: 12px 18px; background: #147efb; color: #fff; font-size: 16px; font-weight: 650; }
-    button.ghost { background: #e2ecf6; color: #101a2b; }
-    a.button { display: inline-block; border-radius: 12px; padding: 10px 16px; background: #e2ecf6; color: #101a2b; font-weight: 650; text-decoration: none; }
     button:disabled { opacity: .5; }
-    .value { font-variant-numeric: tabular-nums; color: #53667b; }
     .field { margin: 14px 0; }
     .field > label { display: block; font-weight: 600; margin-bottom: 6px; }
-    .hint { margin: 6px 0 0; font-size: 13px; line-height: 1.5; color: #53667b; }
     .checks { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
     .checks label { display: flex; align-items: center; gap: 8px; font-weight: 500; }
-    .media-list { max-height: 240px; overflow-y: auto; border: 1px solid #c9d8e7; border-radius: 12px; padding: 8px; }
     .media-list label { display: flex; align-items: center; gap: 10px; min-height: 44px; overflow-wrap: anywhere; }
-    .weather-card { background: #f2f7fd; border-radius: 14px; padding: 14px; }
     .weather-card .big { font-size: 20px; font-weight: 650; }
     #message { min-height: 22px; margin-top: 14px; font-weight: 600; }
     [hidden] { display: none !important; }
+/* SETTINGS_THEME_CSS */
   </style>
 </head>
 <body>
@@ -68,6 +58,7 @@
       <option value="clock" data-i18n="clock">时钟</option>
       <option value="photos" data-i18n="photos">图片</option>
       <option value="video" data-i18n="video">视频</option>
+      <option value="pcmonitor">PCMonitor</option>
     </select>
   </div>
   <div class="field" id="photo-options" hidden>

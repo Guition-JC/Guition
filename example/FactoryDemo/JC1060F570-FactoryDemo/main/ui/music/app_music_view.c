@@ -17,6 +17,7 @@
 #include "desktop_font.h"
 #include "desktop_fullscreen_layout.h"
 #include "desktop_language.h"
+#include "desktop_theme.h"
 #include "app_music_anim.h"
 #include "app_music_assets.h"
 #include "assets_storage.h"
@@ -105,14 +106,13 @@
 
 #define MUSIC_COVER_ART_DECODED_BYTES_MAX (4U * 1024U * 1024U)
 
-#define C_CANVAS lv_color_hex(0x000000)
-#define C_SURFACE lv_color_hex(0x080808)
-#define C_MUTED lv_color_hex(0x242424)
-#define C_INK lv_color_hex(0xF5F5F5)
-#define C_INK_MUTED lv_color_hex(0x929292)
-#define C_ACCENT lv_color_hex(0x3D9BFF)
-#define C_ACCENT_SOFT lv_color_hex(0x142A3D)
-#define C_DIVIDER lv_color_hex(0x2A2A2A)
+#define C_CANVAS DESKTOP_THEME_COLOR(0x000000, MONITOR_SCREEN)
+#define C_SURFACE DESKTOP_THEME_COLOR(0x080808, MONITOR_PANEL)
+#define C_MUTED DESKTOP_THEME_COLOR(0x242424, MONITOR_CONTROL)
+#define C_INK DESKTOP_THEME_COLOR(0xF5F5F5, MONITOR_TEXT)
+#define C_INK_MUTED DESKTOP_THEME_COLOR(0x929292, MONITOR_MUTED)
+#define C_PROGRESS DESKTOP_THEME_COLOR(0xF5F5F5, MONITOR_CYAN)
+#define C_DIVIDER DESKTOP_THEME_COLOR(0x2A2A2A, MONITOR_BORDER)
 
 #define C_DISC lv_color_hex(0x32314A)
 
@@ -309,13 +309,27 @@ static void music_button_create(lv_obj_t *row, music_button_id_t id, lv_event_cb
     lv_obj_clear_flag(button->button, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_event_cb(button->button, callback, LV_EVENT_CLICKED, user_data);
 
+    if (DESKTOP_THEME_TECH) {
+        const lv_color_t accent = lv_color_hex(MONITOR_CYAN);
+        lv_obj_set_style_bg_opa(button->button, LV_OPA_COVER, 0);
+        lv_obj_set_style_bg_color(button->button, play_button ? accent : C_MUTED, 0);
+        lv_obj_set_style_bg_color(button->button,
+                                  lv_color_hex(play_button ? 0x68F1FB : MONITOR_CONTROL_ACTIVE),
+                                  LV_STATE_PRESSED);
+        desktop_theme_outline(button->button, play_button ? accent : C_DIVIDER);
+        lv_obj_set_style_outline_color(button->button, accent, LV_STATE_PRESSED);
+        lv_obj_set_style_outline_color(button->button, accent, LV_STATE_CHECKED);
+        lv_obj_set_style_bg_color(button->button, lv_color_hex(MONITOR_CONTROL_ACTIVE),
+                                  LV_STATE_CHECKED);
+    }
+
     if (button->pressed != NULL) {
         lv_obj_add_event_cb(button->button, music_button_feedback_cb, LV_EVENT_PRESSED, button);
         lv_obj_add_event_cb(button->button, music_button_feedback_cb, LV_EVENT_RELEASED, button);
         lv_obj_add_event_cb(button->button, music_button_feedback_cb, LV_EVENT_PRESS_LOST, button);
     }
 
-    if (play_button && s_music.use_icon_assets) {
+    if (play_button && s_music.use_icon_assets && !DESKTOP_THEME_TECH) {
         lv_obj_t *base = lv_image_create(button->button);
         lv_image_set_src(base, MUSIC_ICON_DIR "icon_c.png");
         lv_obj_clear_flag(base, LV_OBJ_FLAG_CLICKABLE);
@@ -327,11 +341,16 @@ static void music_button_create(lv_obj_t *row, music_button_id_t id, lv_event_cb
         lv_obj_set_size(button->icon, MUSIC_ICON_SIZE, MUSIC_ICON_SIZE);
         button->released = s_button_icons[id];
         lv_image_set_src(button->icon, button->released);
+        if (DESKTOP_THEME_TECH && play_button) {
+            lv_obj_set_style_image_recolor(button->icon, C_CANVAS, 0);
+            lv_obj_set_style_image_recolor_opa(button->icon, LV_OPA_COVER, 0);
+        }
     } else {
         button->icon = lv_label_create(button->button);
         lv_label_set_text(button->icon, s_button_glyphs[id]);
         lv_obj_set_style_text_font(button->icon, &lv_font_montserrat_14, 0);
-        lv_obj_set_style_text_color(button->icon, C_INK, 0);
+        const lv_color_t glyph_color = DESKTOP_THEME_TECH && play_button ? C_CANVAS : C_INK;
+        lv_obj_set_style_text_color(button->icon, glyph_color, 0);
     }
     lv_obj_clear_flag(button->icon, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_center(button->icon);
@@ -520,7 +539,7 @@ static void music_set_album_fallback(void)
     memset(&s_cover_art_image, 0, sizeof(s_cover_art_image));
     lv_obj_set_size(s_music.album_image, MUSIC_ALBUM_SIZE, MUSIC_ALBUM_SIZE);
     lv_image_set_inner_align(s_music.album_image, LV_IMAGE_ALIGN_CONTAIN);
-    lv_image_set_src(s_music.album_image, &img_album);
+    lv_image_set_src(s_music.album_image, DESKTOP_THEME_VALUE(&img_album, &tech_img_album));
     lv_obj_center(s_music.album_image);
 }
 
@@ -650,6 +669,9 @@ static void music_sync_transport_icons(void)
         return;
     }
     const bool bluetooth = s_music.selected_source == MUSIC_PLAYER_SOURCE_CLASSIC_BT;
+    if (DESKTOP_THEME_TECH) {
+        lv_obj_set_state(source->button, LV_STATE_CHECKED, bluetooth);
+    }
     if (s_music.use_icon_assets) {
         music_button_set_icon(source,
                               bluetooth ? MUSIC_ICON_DIR "icon_bt_p.png"
@@ -658,9 +680,11 @@ static void music_sync_transport_icons(void)
         return;
     }
 
-    lv_obj_set_style_bg_color(source->button, C_DISC, 0);
-    lv_obj_set_style_bg_opa(source->button, bluetooth ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
-    lv_obj_invalidate(source->button);
+    if (!DESKTOP_THEME_TECH) {
+        lv_obj_set_style_bg_color(source->button, C_DISC, 0);
+        lv_obj_set_style_bg_opa(source->button, bluetooth ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
+        lv_obj_invalidate(source->button);
+    }
 }
 
 static void music_update_labels(void)
@@ -1071,7 +1095,7 @@ static void music_volume_hud_create(lv_obj_t *root, lv_obj_t *anchor)
     lv_obj_set_flex_grow(s_music.volume_slider, 1);
     lv_slider_set_range(s_music.volume_slider, MUSIC_VOLUME_LEVEL_MIN, MUSIC_VOLUME_LEVEL_MAX);
     lv_obj_set_style_bg_color(s_music.volume_slider, C_MUTED, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(s_music.volume_slider, C_INK, LV_PART_INDICATOR);
+    lv_obj_set_style_bg_color(s_music.volume_slider, C_PROGRESS, LV_PART_INDICATOR);
     lv_obj_set_style_bg_color(s_music.volume_slider, C_INK, LV_PART_KNOB);
     lv_obj_set_style_radius(s_music.volume_slider, LV_RADIUS_CIRCLE, LV_PART_KNOB);
     lv_obj_add_event_cb(s_music.volume_slider, music_volume_slider_cb,
@@ -1097,7 +1121,15 @@ static void music_volume_hud_create(lv_obj_t *root, lv_obj_t *anchor)
  */
 static void music_background_create(lv_obj_t *root)
 {
-    if (root == NULL || !music_file_readable(MUSIC_BACKGROUND_PROBE_POSIX)) {
+    if (root == NULL) {
+        return;
+    }
+    if (DESKTOP_THEME_TECH) {
+        lv_obj_set_style_bg_grad_color(root, lv_color_hex(0x0D2736), 0);
+        lv_obj_set_style_bg_grad_dir(root, LV_GRAD_DIR_HOR, 0);
+        return;
+    }
+    if (!music_file_readable(MUSIC_BACKGROUND_PROBE_POSIX)) {
         return;
     }
 
@@ -1200,7 +1232,7 @@ static void music_progress_block_create(lv_obj_t *rail, lv_obj_t *anchor)
 
     lv_obj_set_style_bg_color(s_music.progress, C_INK, LV_PART_MAIN);
     lv_obj_set_style_bg_opa(s_music.progress, MUSIC_PROGRESS_TRACK_OPA, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(s_music.progress, C_INK, LV_PART_INDICATOR);
+    lv_obj_set_style_bg_color(s_music.progress, C_PROGRESS, LV_PART_INDICATOR);
     lv_obj_set_style_bg_opa(s_music.progress, LV_OPA_COVER, LV_PART_INDICATOR);
 
     if (anchor == NULL) {
@@ -1286,17 +1318,17 @@ void app_music_view_build(lv_obj_t *parent, app_music_view_toast_cb_t toast_cb)
     s_music.album_image = lv_image_create(artwork);
     lv_obj_set_size(s_music.album_image, MUSIC_ALBUM_SIZE, MUSIC_ALBUM_SIZE);
     lv_image_set_inner_align(s_music.album_image, LV_IMAGE_ALIGN_CONTAIN);
-    lv_image_set_src(s_music.album_image, &img_album);
+    lv_image_set_src(s_music.album_image, DESKTOP_THEME_VALUE(&img_album, &tech_img_album));
     lv_obj_center(s_music.album_image);
 
     s_music.disc = lv_image_create(artwork);
-    lv_image_set_src(s_music.disc, &img_disc);
+    lv_image_set_src(s_music.disc, DESKTOP_THEME_VALUE(&img_disc, &tech_img_disc));
     lv_obj_center(s_music.disc);
     lv_image_set_pivot(s_music.disc, MUSIC_DISC_PIVOT_X, MUSIC_DISC_PIVOT_Y);
     lv_image_set_rotation(s_music.disc, APP_MUSIC_DISC_START_ANGLE);
 
     s_music.tonearm = lv_image_create(artwork);
-    lv_image_set_src(s_music.tonearm, &img_tonearm);
+    lv_image_set_src(s_music.tonearm, DESKTOP_THEME_VALUE(&img_tonearm, &tech_img_tonearm));
 
     lv_obj_align(s_music.tonearm, LV_ALIGN_CENTER, MUSIC_TONEARM_OFFSET_X,
                  MUSIC_TONEARM_OFFSET_Y);

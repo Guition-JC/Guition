@@ -1,9 +1,12 @@
 #include "usb_msc_device.h"
+#include "usb_storage_controller.h"
 
+#include <stdatomic.h>
 #include <stdbool.h>
 #include <stdlib.h>
 #include <string.h>
 
+#include "driver/usb_serial_jtag.h"
 #include "diskio_impl.h"
 #include "diskio_sdmmc.h"
 #include "esp_board_manager.h"
@@ -22,6 +25,26 @@
 /** Acquire SD storage before installing USB MSC; reverse the sequence during shutdown. */
 
 static const char *TAG = "USBMSC_Device";
+
+static atomic_bool s_otg_pc_connected;
+
+bool usb_storage_pc_connected(void)
+{
+    return usb_serial_jtag_is_connected() || atomic_load(&s_otg_pc_connected);
+}
+
+static void usb_link_event(tinyusb_event_t *event, void *arg)
+{
+    (void)arg;
+    bool connected = event->id == TINYUSB_EVENT_ATTACHED;
+#ifdef CONFIG_TINYUSB_RESUME_CALLBACK
+    // Without a VBUS sense input, unplug can appear as suspend. Resume only a configured link.
+    if (event->id == TINYUSB_EVENT_RESUMED) {
+        connected = tud_mounted();
+    }
+#endif
+    atomic_store(&s_otg_pc_connected, connected);
+}
 
 typedef struct usb_msc_device_context {
     SemaphoreHandle_t lock;
@@ -243,6 +266,7 @@ static esp_err_t cleanup_start_failure(usb_msc_device_context_t *ctx, esp_err_t 
         record_first_error(&first_error, cleanup_error);
         if (cleanup_error == ESP_OK) {
             ctx->tinyusb_core_installed = false;
+            atomic_store(&s_otg_pc_connected, false);
         }
     }
     if (ctx->storage != NULL) {
@@ -317,6 +341,7 @@ static esp_err_t cleanup_stop(usb_msc_device_context_t *ctx, esp_err_t first_err
         record_first_error(&first_error, cleanup_error);
         if (cleanup_error == ESP_OK) {
             ctx->tinyusb_core_installed = false;
+            atomic_store(&s_otg_pc_connected, false);
         }
     }
     if (ctx->storage != NULL) {
@@ -495,7 +520,7 @@ esp_err_t usb_msc_device_start(usb_msc_device_handle_t handle)
     if (ret != ESP_OK) {
         goto fail;
     }
-    tinyusb_config_t tusb_cfg = TINYUSB_DEFAULT_CONFIG();
+    tinyusb_config_t tusb_cfg = TINYUSB_DEFAULT_CONFIG(usb_link_event);
     ret = tinyusb_driver_install(&tusb_cfg);
     if (ret != ESP_OK) {
         goto fail;

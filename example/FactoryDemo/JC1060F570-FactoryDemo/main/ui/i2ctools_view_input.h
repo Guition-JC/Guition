@@ -10,40 +10,44 @@
 extern "C" {
 #endif
 
-/** @brief Page-owned keyboard bindings and current input focus. */
+typedef enum {
+  I2CTOOLS_INPUT_DECIMAL,
+  I2CTOOLS_INPUT_HEX,
+  I2CTOOLS_INPUT_HEX_BYTES,
+} i2ctools_input_mode_t;
+
+/** @brief Page-owned editor, keyboard and field bindings. */
 typedef struct {
-  lv_obj_t *config_keyboard;
-  lv_obj_t *operation_keyboard;
-  lv_obj_t *active_keyboard;
+  lv_obj_t *overlay;
+  lv_obj_t *keyboard;
+  lv_obj_t *title;
+  lv_obj_t *editor;
   lv_obj_t *active_field;
-  lv_obj_t *write_data;
-  lv_obj_t *field_keyboards[12];
-  bool field_hex[12];
-  lv_obj_t *close_button;
-  lv_obj_t *fields[12];
+  struct {
+    lv_obj_t *field;
+    const char *title;
+    i2ctools_input_mode_t mode;
+  } fields[9];
   size_t field_count;
 } i2ctools_view_input_t;
 
 /**
- * @brief Create hidden keyboards for configuration and operation cards.
+ * @brief Create the shared editor and keyboard above the app's cards.
  * @param input Input state to initialize.
- * @param config_card Configuration card that owns its keyboard.
- * @param operation_card Operation card that owns its keyboard.
- * @param write_data Write-data field.
- * @param close_button Close button to coordinate with keyboard visibility.
+ * @param frame Fullscreen app frame.
+ * @param font Font used for the field title.
  */
 void i2ctools_view_input_init(i2ctools_view_input_t *input,
-                              lv_obj_t *config_card, lv_obj_t *operation_card,
-                              lv_obj_t *write_data, lv_obj_t *close_button);
+                              lv_obj_t *frame, const lv_font_t *font);
 /**
- * @brief Bind a field to its keyboard and decimal or hexadecimal input mode.
+ * @brief Bind a field to the shared editor.
  * @param input Input state.
  * @param field Field to bind.
- * @param keyboard Keyboard to show for the field.
- * @param hex_input Whether the field accepts hexadecimal input.
+ * @param title Field label with the same lifetime as the page.
+ * @param mode Keyboard layout and editor mode for this field.
  */
 void i2ctools_view_input_bind(i2ctools_view_input_t *input, lv_obj_t *field,
-                              lv_obj_t *keyboard, bool hex_input);
+                              const char *title, i2ctools_input_mode_t mode);
 /**
  * @brief Delete page keyboards and clear input bindings.
  * @param input Input state whose keyboards and bindings are cleared.

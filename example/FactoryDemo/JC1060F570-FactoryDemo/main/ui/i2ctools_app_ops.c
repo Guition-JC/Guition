@@ -11,6 +11,12 @@
 
 #define I2CTOOLS_SCAN_FIRST_ADDRESS 0x08U
 #define I2CTOOLS_SCAN_LAST_ADDRESS 0x77U
+#define I2CTOOLS_SCAN_DELAY_MS 2U
+
+static void scan_bus_delay(void) {
+  const TickType_t ticks = pdMS_TO_TICKS(I2CTOOLS_SCAN_DELAY_MS);
+  vTaskDelay(ticks != 0 ? ticks : 1U);
+}
 
 /* Send only the 7-bit write address; no device registers are touched. */
 static esp_err_t scan_address(i2ctools_app_t *app,
@@ -27,13 +33,13 @@ static esp_err_t scan_address(i2ctools_app_t *app,
       device, operations, sizeof(operations) / sizeof(operations[0]),
       (int)app->config.timeout_ms);
   /* Allow STOP completion and the RX8025 bus-free interval before another START. */
-  vTaskDelay(pdMS_TO_TICKS(2U) ? pdMS_TO_TICKS(2U) : 1U);
+  scan_bus_delay();
   if (ret != ESP_OK && ret != ESP_ERR_INVALID_RESPONSE) {
     return ret;
   }
   const esp_err_t check = i2c_master_probe(app->bus, address,
                                            (int)app->config.timeout_ms);
-  vTaskDelay(pdMS_TO_TICKS(2U) ? pdMS_TO_TICKS(2U) : 1U);
+  scan_bus_delay();
   if (check == ESP_ERR_TIMEOUT || (check != ESP_OK && check != ESP_ERR_NOT_FOUND)) {
     return check;
   }
@@ -47,35 +53,46 @@ static esp_err_t scan_address(i2ctools_app_t *app,
 }
 
 esp_err_t i2ctools_app_scan(i2ctools_app_t *app,
-                            i2ctools_app_scan_result_t *result) {
+                            i2ctools_app_scan_result_t *result,
+                            bool (*cancelled)(void)) {
   if (result == NULL) {
     return ESP_ERR_INVALID_ARG;
   }
-  esp_err_t ret = i2ctools_app_require_configured(app);
-  if (ret != ESP_OK) {
-    return ret;
-  }
-
   memset(result, 0, sizeof(*result));
-  result->first_error = ESP_OK;
-
-  /* Unlike i2c_master_probe(), a device transaction sets the address width for
-     every operation, even if a previous user of this bus used 10-bit mode. */
-  const i2c_device_config_t config = {
-      .dev_addr_length = I2C_ADDR_BIT_LEN_7,
-      .device_address = I2C_DEVICE_ADDRESS_NOT_USED,
-      .scl_speed_hz = app->config.frequency_hz,
-  };
-  i2c_master_dev_handle_t device = NULL;
-  ret = i2c_master_bus_add_device(app->bus, &config, &device);
+  esp_err_t ret = i2ctools_app_require_configured(app);
   if (ret != ESP_OK) {
     result->first_error = ret;
     return ret;
   }
 
+  i2c_master_dev_handle_t device = NULL;
+  if (app->owns_bus) {
+    /* Use the configured frequency on a dedicated bus. */
+    const i2c_device_config_t config = {
+        .dev_addr_length = I2C_ADDR_BIT_LEN_7,
+        .device_address = I2C_DEVICE_ADDRESS_NOT_USED,
+        .scl_speed_hz = app->config.frequency_hz,
+    };
+    ret = i2c_master_bus_add_device(app->bus, &config, &device);
+    if (ret != ESP_OK) {
+      result->first_error = ret;
+      return ret;
+    }
+  }
+
   for (uint16_t address = I2CTOOLS_SCAN_FIRST_ADDRESS;
        address <= I2CTOOLS_SCAN_LAST_ADDRESS; ++address) {
-    ret = scan_address(app, device, (uint8_t)address);
+    if (cancelled != NULL && cancelled()) {
+      break;
+    }
+    if (device != NULL) {
+      ret = scan_address(app, device, (uint8_t)address);
+    } else {
+      /* The board's touch controller shares this 7-bit bus. A native probe
+         handles a normal NACK without resetting the peripheral. */
+      ret = i2c_master_probe(app->bus, address, (int)app->config.timeout_ms);
+      scan_bus_delay();
+    }
     if (ret == ESP_OK) {
       result->state[address] = I2CTOOLS_APP_PROBE_PRESENT;
       result->addresses[result->count++] = (uint8_t)address;
@@ -86,6 +103,9 @@ esp_err_t i2ctools_app_scan(i2ctools_app_t *app,
       if (result->first_error == ESP_OK) {
         result->first_error = ret;
       }
+      if (device == NULL) {
+        break;
+      }
     } else {
       result->state[address] = I2CTOOLS_APP_PROBE_ERROR;
       if (result->first_error == ESP_OK) {
@@ -94,9 +114,8 @@ esp_err_t i2ctools_app_scan(i2ctools_app_t *app,
     }
   }
 
-  ret = i2c_master_bus_rm_device(device);
-  if (result->first_error == ESP_OK) {
-    result->first_error = ret;
+  if (device != NULL) {
+    result->first_error = i2ctools_app_remove_device(device, result->first_error);
   }
   return result->first_error;
 }

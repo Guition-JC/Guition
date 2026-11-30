@@ -1,0 +1,69 @@
+menu "Battery monitor"
+    config BATTERY_MONITOR_ENABLED
+        bool
+        default y if ESP_BOARD_JC1060F570C || ESP_BOARD_JC8048F550
+
+    config BATTERY_JC8048F550_ADC_GAIN_PERMILLE
+        int "JC8048F550 GPIO57 ADC gain correction (per mille)"
+        depends on ESP_BOARD_JC8048F550
+        range 800 1200
+        default 1000
+        help
+            Use 1000 for unity gain. Adjust using the measured GPIO57 voltage
+            and its recorded SDK ADC reading at stable supply and brightness.
+
+    config BATTERY_JC8048F550_CELL_MV_PER_PIN_V
+        int "JC8048F550 BAT+ millivolts per volt at GPIO57"
+        depends on ESP_BOARD_JC8048F550
+        range 2000 3000
+        default 2471
+        help
+            The nominal 100 kOhm / 68 kOhm divider gives 2471 mV/V. Adjust
+            using the measured BAT+ and GPIO57 voltages at the same load.
+
+    config BATTERY_ADC_GAIN_PERMILLE
+        int "GPIO57 ADC gain correction (per mille)"
+        depends on ESP_BOARD_JC1060F570C
+        range 800 1200
+        default 1000
+        help
+            Scale the SDK-calibrated pin voltage before estimating battery voltage
+            and capacity. Use 1000 for unity gain. At a stable backlight level,
+            divide the meter reading at GPIO57 by the ADC reading shown on the
+            power panel and multiply by 1000.
+
+    config BATTERY_CELL_MV_PER_PIN_V
+        int "BAT+ millivolts per volt at GPIO57"
+        depends on ESP_BOARD_JC1060F570C
+        range 2000 3000
+        default 2471
+        help
+            Effective divider ratio. Divide the measured BAT+ voltage by the
+            measured pin voltage at the same load and multiply by 1000.
+
+    config BATTERY_CHARGE_BIAS_MV
+        int "External-power terminal voltage rise (mV)"
+        depends on ESP_BOARD_JC1060F570C
+        range 0 500
+        default 0
+        help
+            Difference between the externally powered terminal voltage and the
+            battery reference voltage at the same state of charge.
+
+    config BATTERY_LOAD_SAG_MV
+        int "Battery-powered terminal voltage drop (mV)"
+        depends on ESP_BOARD_JC1060F570C
+        range 0 500
+        default 0
+        help
+            Difference between the reference and the loaded battery terminal
+            voltage at normal operating brightness.
+
+    config BATTERY_FAST_RISE_MV
+        int "Minimum cell voltage rise in the 20 second window (mV)"
+        range 1 200
+        default 20
+        help
+            Set above the cell voltage ripple and load-release rebound measured
+            on battery power. Smaller values detect weaker charging trends.
+endmenu

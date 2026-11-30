@@ -15,6 +15,22 @@ extern "C" {
 #define VIDEO_PLAYER_PATH_MAX 256U
 #define VIDEO_PLAYER_MAX_ENTRIES 32U
 
+/** @brief Playback-specific values returned through esp_err_t and last_error. */
+enum {
+    VIDEO_PLAYER_ERR_FILE_OPEN = 0x17000,
+    VIDEO_PLAYER_ERR_FILE_READ,
+    VIDEO_PLAYER_ERR_CONTAINER,
+    VIDEO_PLAYER_ERR_NO_VIDEO_TRACK,
+    VIDEO_PLAYER_ERR_NO_AUDIO_TRACK,
+    VIDEO_PLAYER_ERR_VIDEO_CODEC,
+    VIDEO_PLAYER_ERR_AUDIO_CODEC,
+    VIDEO_PLAYER_ERR_AUDIO_FORMAT,
+    VIDEO_PLAYER_ERR_VIDEO_DECODE,
+    VIDEO_PLAYER_ERR_AUDIO_DECODE,
+    VIDEO_PLAYER_ERR_AUDIO_OUTPUT,
+    VIDEO_PLAYER_ERR_FRAME_TOO_LARGE,
+};
+
 /** @brief Video catalog filename and playback path. */
 typedef struct {
     char name[VIDEO_PLAYER_NAME_MAX];
@@ -34,6 +50,8 @@ typedef struct {
     bool audio_available;
     bool video_available;
     esp_err_t last_error;
+    /** Sequence of the last asynchronous failure, or zero before any failure. */
+    uint32_t error_id;
 } video_player_snapshot_t;
 
 /**

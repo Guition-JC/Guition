@@ -8,12 +8,13 @@
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "desktop_language.h"
+#include "desktop_theme.h"
 
 #define L(key) desktop_language_lookup(key)
 
 #define FT_TOUCH_TAG "FactoryTouch"
-#define FT_TOUCH_BG lv_color_hex(0xFFFFFF)
-#define FT_TOUCH_DOT lv_color_hex(0x147EFB)
+#define FT_TOUCH_BG DESKTOP_THEME_COLOR(0xFFFFFF, MONITOR_SCREEN)
+#define FT_TOUCH_DOT DESKTOP_THEME_COLOR(0x147EFB, MONITOR_CYAN)
 
 #define FT_TOUCH_DOT_SIZE 9
 #define FT_TOUCH_EXIT_MARGIN 12
@@ -126,15 +127,17 @@ static void ft_touch_exit_cb(lv_event_t *event)
 static void ft_touch_build_exit_button(lv_obj_t *parent)
 {
     s_exit_button = lv_button_create(parent);
-    ft_touch_style_plain(s_exit_button, lv_color_hex(0x101A2B), 10);
+    ft_touch_style_plain(s_exit_button, DESKTOP_THEME_COLOR(0x101A2B, MONITOR_PANEL), 10);
+    desktop_theme_outline(s_exit_button, lv_color_hex(MONITOR_BORDER));
     lv_obj_set_size(s_exit_button, FT_TOUCH_EXIT_WIDTH, FT_TOUCH_EXIT_HEIGHT);
     lv_obj_align(s_exit_button, LV_ALIGN_TOP_RIGHT, -FT_TOUCH_EXIT_MARGIN, FT_TOUCH_EXIT_MARGIN);
-    lv_obj_set_style_bg_color(s_exit_button, lv_color_hex(0x147EFB), LV_STATE_PRESSED);
+    lv_obj_set_style_bg_color(s_exit_button, DESKTOP_THEME_COLOR(0x147EFB, MONITOR_CONTROL_ACTIVE),
+                              LV_STATE_PRESSED);
     lv_obj_add_event_cb(s_exit_button, ft_touch_exit_cb, LV_EVENT_CLICKED, NULL);
 
     lv_obj_t *caption = lv_label_create(s_exit_button);
     lv_label_set_text(caption, L(DESKTOP_TEXT_FACTORY_EXIT_TOUCH));
-    lv_obj_set_style_text_color(caption, lv_color_hex(0xF8FBFF), 0);
+    lv_obj_set_style_text_color(caption, DESKTOP_THEME_COLOR(0xF8FBFF, MONITOR_TEXT), 0);
     lv_obj_center(caption);
 }
 

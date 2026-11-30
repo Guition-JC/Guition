@@ -13,6 +13,9 @@ extern "C" {
  */
 void desktop_ui_create(void);
 
+/** Refresh battery indicators from the LVGL context. */
+void desktop_ui_refresh_battery(void);
+
 /**
  * @brief Register the Wi-Fi indicator listener once after Wi-Fi service initialization.
  */

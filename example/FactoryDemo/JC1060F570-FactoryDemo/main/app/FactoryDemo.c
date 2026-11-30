@@ -11,10 +11,12 @@
 #include "esp_board_manager.h"
 
 #include "display.h"
+#include "battery_service.h"
 #include "display_image_buffers.h"
 #include "lvgl.h"
 #include "desktop_font.h"
 #include "desktop_language.h"
+#include "desktop_theme.h"
 #include "desktop_ui.h"
 #include "video/desktop_boot_video.h"
 #include "wifi_service.h"
@@ -91,6 +93,8 @@ void app_main(void)
     if (nvs_ret != ESP_OK) {
         ESP_LOGW(TAG, "NVS unavailable; stored settings will not be restored: %s",
                  esp_err_to_name(nvs_ret));
+    } else {
+        desktop_theme_init();
     }
 
     esp_err_t ret = esp_board_manager_init();
@@ -172,6 +176,13 @@ void app_main(void)
             ESP_LOGW(TAG, "Backlight level not applied: %s", esp_err_to_name(ret));
         }
     }
+
+#if CONFIG_BATTERY_MONITOR_ENABLED
+    ret = battery_service_start();
+    if (ret != ESP_OK) {
+        ESP_LOGW(TAG, "Battery monitor unavailable: %s", esp_err_to_name(ret));
+    }
+#endif
 
     uint32_t lock_wait_ms = 0U;
     if (ui_acquire_display_lock(&lock_wait_ms)) {

@@ -8,13 +8,14 @@
 #include "lvgl.h"
 #include "desktop_big_buffer.h"
 #include "desktop_language.h"
-#include "app_touch_gesture.h"
+#include "desktop_exit_gesture.h"
+#include "desktop_theme.h"
 
 #define TAG "app_touch"
 #define TOUCH_CANVAS_BG lv_color_hex(0xFFFFFF)
-#define TOUCH_TOOL_BG lv_color_hex(0x101A2B)
-#define TOUCH_TOOL_FG lv_color_hex(0xF8FBFF)
-#define TOUCH_ACCENT lv_color_hex(0x147EFB)
+#define TOUCH_TOOL_BG DESKTOP_THEME_COLOR(0x101A2B, MONITOR_PANEL)
+#define TOUCH_TOOL_FG DESKTOP_THEME_COLOR(0xF8FBFF, MONITOR_TEXT)
+#define TOUCH_ACCENT DESKTOP_THEME_COLOR(0x147EFB, MONITOR_CYAN)
 #define TOUCH_EXIT_STRIP_HEIGHT 10
 #define TOUCH_TOOL_MARGIN 12
 #define TOUCH_BUTTON_SIZE 42
@@ -53,7 +54,7 @@ static bool s_edge_tracking;
 static bool s_exit_requested;
 static bool s_locked;
 static bool s_toolbar_hidden;
-static app_touch_gesture_t s_gesture;
+static desktop_exit_gesture_t s_gesture;
 static app_touch_view_close_cb_t s_close_cb;
 static void *s_close_user_data;
 
@@ -198,7 +199,7 @@ static void lock_button_cb(lv_event_t *event)
         s_locked = !s_locked;
         if (s_locked) {
             s_edge_tracking = false;
-            app_touch_gesture_end(&s_gesture);
+            desktop_exit_gesture_end(&s_gesture);
         }
         set_tool_button_text(s_lock_button,
                              desktop_language_lookup(s_locked ? DESKTOP_TEXT_TOUCH_UNLOCK
@@ -253,9 +254,9 @@ static void process_edge_update(void)
     if (point.x < 0 || point.y < 0) {
         return;
     }
-    const app_touch_gesture_action_t action =
-        app_touch_gesture_update(&s_gesture, (uint16_t)point.x, (uint16_t)point.y);
-    if (action == APP_TOUCH_GESTURE_EXIT) {
+    const desktop_exit_gesture_action_t action =
+        desktop_exit_gesture_update(&s_gesture, (uint16_t)point.x, (uint16_t)point.y);
+    if (action == DESKTOP_EXIT_GESTURE_EXIT) {
         request_close();
     }
 }
@@ -285,7 +286,7 @@ static void canvas_input_cb(lv_event_t *event)
         if (!point_from_event(event, &x, &y)) {
             return;
         }
-        s_edge_tracking = !s_locked && app_touch_gesture_begin(&s_gesture, x, y);
+        s_edge_tracking = !s_locked && desktop_exit_gesture_begin(&s_gesture, x, y);
         s_drawing = !s_edge_tracking;
         s_exit_requested = false;
         if (s_drawing) {
@@ -313,7 +314,7 @@ static void canvas_input_cb(lv_event_t *event)
     if (code == LV_EVENT_RELEASED || code == LV_EVENT_PRESS_LOST) {
         s_drawing = false;
         s_edge_tracking = false;
-        app_touch_gesture_end(&s_gesture);
+        desktop_exit_gesture_end(&s_gesture);
     }
 }
 
@@ -321,11 +322,13 @@ static lv_obj_t *make_tool_button(lv_obj_t *parent, int32_t width, const char *t
 {
     lv_obj_t *button = lv_button_create(parent);
     style_plain(button, TOUCH_TOOL_BG, LV_OPA_COVER, 8);
+    desktop_theme_outline(button, lv_color_hex(MONITOR_BORDER));
     lv_obj_set_size(button, width, TOUCH_BUTTON_SIZE);
     lv_obj_set_style_border_width(button, 2, LV_STATE_CHECKED);
     lv_obj_set_style_border_color(button, TOUCH_ACCENT, LV_STATE_CHECKED);
-    lv_obj_set_style_bg_color(button, TOUCH_ACCENT, LV_STATE_CHECKED);
-    lv_obj_set_style_bg_color(button, TOUCH_ACCENT, LV_STATE_PRESSED);
+    const lv_color_t active = DESKTOP_THEME_COLOR(0x147EFB, MONITOR_CONTROL_ACTIVE);
+    lv_obj_set_style_bg_color(button, active, LV_STATE_CHECKED);
+    lv_obj_set_style_bg_color(button, active, LV_STATE_PRESSED);
     lv_obj_set_style_text_color(button, TOUCH_TOOL_FG, 0);
     lv_obj_add_event_cb(button, stop_tool_event_bubbling, LV_EVENT_PRESSED, NULL);
     lv_obj_add_event_cb(button, stop_tool_event_bubbling, LV_EVENT_PRESSING, NULL);
@@ -441,7 +444,7 @@ bool app_touch_view_build(lv_obj_t *parent, uint16_t screen_width, uint16_t scre
     s_exit_requested = false;
     s_locked = false;
     s_toolbar_hidden = false;
-    app_touch_gesture_init(&s_gesture, screen_width, screen_height);
+    desktop_exit_gesture_init(&s_gesture, screen_width, screen_height);
 
     s_canvas = lv_canvas_create(parent);
     lv_canvas_set_buffer(s_canvas, s_canvas_buffer, screen_width, screen_height, LV_COLOR_FORMAT_RGB565);

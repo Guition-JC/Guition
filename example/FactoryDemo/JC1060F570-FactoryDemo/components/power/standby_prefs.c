@@ -36,7 +36,8 @@ static bool valid_media(const standby_media_t *item)
 
 static bool valid(const standby_prefs_t *prefs)
 {
-    if (prefs == NULL || prefs->mode > STANDBY_VIDEO || prefs->photo_count > STANDBY_MAX_PHOTOS) return false;
+    if (prefs == NULL || (unsigned)prefs->mode > STANDBY_PCMONITOR ||
+        prefs->photo_count > STANDBY_MAX_PHOTOS) return false;
     if (prefs->photo_interval_seconds != 3U && prefs->photo_interval_seconds != 5U &&
         prefs->photo_interval_seconds != 10U && prefs->photo_interval_seconds != 30U) return false;
     for (size_t i = 0; i < prefs->photo_count; ++i) {

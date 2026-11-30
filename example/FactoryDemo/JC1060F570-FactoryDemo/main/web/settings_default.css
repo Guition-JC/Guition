@@ -1,0 +1,11 @@
+    :root { color-scheme: light; font-family: system-ui, -apple-system, sans-serif; background: #eef5fb; color: #101a2b; }
+    main { box-sizing: border-box; width: min(100%, 520px); background: #fff; border-radius: 22px; padding: 26px; box-shadow: 0 16px 45px #a5bad155; }
+    h2 { margin: 26px 0 8px; font-size: 13px; letter-spacing: .06em; text-transform: uppercase; color: #53667b; }
+    input[type=text], input[type=password], select { width: 100%; box-sizing: border-box; border: 1px solid #c9d8e7; border-radius: 12px; padding: 11px 12px; font-size: 16px; }
+    button { border: 0; border-radius: 12px; padding: 12px 18px; background: #147efb; color: #fff; font-size: 16px; font-weight: 650; }
+    button.ghost { background: #e2ecf6; color: #101a2b; }
+    a.button { display: inline-block; border-radius: 12px; padding: 10px 16px; background: #e2ecf6; color: #101a2b; font-weight: 650; text-decoration: none; }
+    .value { font-variant-numeric: tabular-nums; color: #53667b; }
+    .hint { margin: 6px 0 0; font-size: 13px; line-height: 1.5; color: #53667b; }
+    .media-list { max-height: 240px; overflow-y: auto; border: 1px solid #c9d8e7; border-radius: 12px; padding: 8px; }
+    .weather-card { background: #f2f7fd; border-radius: 14px; padding: 14px; }

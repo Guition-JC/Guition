@@ -19,6 +19,7 @@
 #include "desktop_wallpaper.h"
 #include "photo_catalog.h"
 #include "photo_source.h"
+#include "desktop_theme.h"
 
 #define TAG "PhotoAlbum"
 #define L(key) desktop_language_lookup(key)
@@ -30,12 +31,12 @@
 #define PHOTO_ADVANCE_PERIOD_MS 5000
 
 #define C_CANVAS lv_color_hex(0x000000)
-#define C_SURFACE lv_color_hex(0x141A22)
-#define C_MUTED lv_color_hex(0x2A3340)
-#define C_INK lv_color_hex(0xF5F7FA)
-#define C_INK_MUTED lv_color_hex(0xB4BFCC)
-#define C_ACCENT lv_color_hex(0x147EFB)
-#define C_ACCENT_PRESSED lv_color_hex(0x0F63C8)
+#define C_SURFACE DESKTOP_THEME_COLOR(0x141A22, MONITOR_PANEL)
+#define C_MUTED DESKTOP_THEME_COLOR(0x2A3340, MONITOR_CONTROL)
+#define C_INK DESKTOP_THEME_COLOR(0xF5F7FA, MONITOR_TEXT)
+#define C_INK_MUTED DESKTOP_THEME_COLOR(0xB4BFCC, MONITOR_MUTED)
+#define C_ACCENT DESKTOP_THEME_COLOR(0x147EFB, MONITOR_CONTROL_ACTIVE)
+#define C_ACCENT_PRESSED DESKTOP_THEME_COLOR(0x0F63C8, MONITOR_CONTROL)
 #define C_SCRIM lv_color_hex(0x000000)
 
 /** @brief 照片目录与合并索引保存在 PSRAM 中。 */
@@ -109,6 +110,7 @@ static lv_obj_t *make_button(lv_obj_t *parent, const char *text, lv_color_t back
 {
     lv_obj_t *button = lv_button_create(parent);
     style_plain(button, background, 10);
+    desktop_theme_outline(button, lv_color_hex(MONITOR_BORDER));
     lv_obj_set_pos(button, x, y);
     lv_obj_set_size(button, width, height);
     lv_obj_set_style_bg_color(button, C_ACCENT_PRESSED, LV_STATE_PRESSED);
@@ -375,6 +377,7 @@ static void build_panel(void)
 
     lv_obj_t *card = lv_obj_create(s_panel);
     style_plain(card, C_SURFACE, 16);
+    desktop_theme_outline(card, lv_color_hex(MONITOR_BORDER));
     lv_obj_set_size(card, PHOTO_PANEL_WIDTH, PHOTO_PANEL_HEIGHT);
     lv_obj_set_pos(card, panel_x, panel_y);
     lv_obj_add_flag(card, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_EVENT_BUBBLE);

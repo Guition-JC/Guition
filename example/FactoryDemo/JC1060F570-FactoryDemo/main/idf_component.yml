@@ -26,3 +26,4 @@ dependencies:
   espressif/esp_xiaozhi: ^0.1.2
   espressif/libpng: ^1.6.58~1
   guition/guition_boards: "*"
+  espressif/adc_battery_estimation: ^0.3.0

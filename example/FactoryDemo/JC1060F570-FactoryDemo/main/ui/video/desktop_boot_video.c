@@ -55,7 +55,7 @@ typedef struct {
     bool has_displayed;
     bool active;
     bool playing;
-    bool backlight_lit;
+    bool backlight_attempted;
     TaskHandle_t build_task;
     int64_t started_us;
     bool first_frame_logged;
@@ -170,8 +170,8 @@ static void refresh_cb(lv_timer_t *timer)
     s_boot.displayed_index = buffer_index;
     s_boot.has_displayed = true;
     s_boot.frame_shown = true;
-    if (frame_was_shown && !s_boot.backlight_lit) {
-        s_boot.backlight_lit = true;
+    if (frame_was_shown && !s_boot.backlight_attempted) {
+        s_boot.backlight_attempted = true;
         (void)display_backlight_init();
     }
 }
@@ -336,12 +336,18 @@ esp_err_t desktop_boot_video_start(void)
     }
 
     const TickType_t deadline = xTaskGetTickCount() + pdMS_TO_TICKS(BOOT_VIDEO_FIRST_FRAME_WAIT_MS);
-    while (!s_boot.frame_shown && (int32_t)(xTaskGetTickCount() - deadline) < 0) {
+    while ((!s_boot.frame_shown || !display_backlight_is_lit()) &&
+           (int32_t)(xTaskGetTickCount() - deadline) < 0) {
         vTaskDelay(pdMS_TO_TICKS(BOOT_VIDEO_POLL_MS));
     }
-    if (!s_boot.frame_shown) {
-        ESP_LOGW(TAG, "boot video has no frame yet; lighting the panel for the desktop build");
-        (void)display_backlight_init();
+    if (!display_backlight_is_lit()) {
+        lock_display();
+        if (!display_backlight_is_lit()) {
+            ESP_LOGW(TAG, "Applying desktop brightness after boot video startup timeout");
+            s_boot.backlight_attempted = true;
+            (void)display_backlight_init();
+        }
+        lvgl_display_unlock();
     }
     return ESP_OK;
 }

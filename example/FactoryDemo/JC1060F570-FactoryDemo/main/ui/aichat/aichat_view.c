@@ -6,19 +6,20 @@
 #include "desktop_font.h"
 #include "desktop_fullscreen_layout.h"
 #include "desktop_language.h"
+#include "desktop_theme.h"
 
 #define L(key) desktop_language_lookup(key)
 
-#define AICHAT_COLOR_CANVAS lv_color_hex(0xDCE8F5)
-#define AICHAT_COLOR_SURFACE lv_color_hex(0xF7FAFD)
-#define AICHAT_COLOR_MUTED lv_color_hex(0xE2ECF6)
-#define AICHAT_COLOR_INK lv_color_hex(0x122033)
-#define AICHAT_COLOR_INK_MUTED lv_color_hex(0x53667B)
-#define AICHAT_COLOR_ACCENT lv_color_hex(0x147EFB)
-#define AICHAT_COLOR_ACCENT_SOFT lv_color_hex(0xD9EAFF)
-#define AICHAT_COLOR_USER lv_color_hex(0xE8F1FF)
-#define AICHAT_COLOR_AI lv_color_hex(0xE5F4EC)
-#define AICHAT_COLOR_DIVIDER lv_color_hex(0xD9E0E7)
+#define AICHAT_COLOR_CANVAS DESKTOP_THEME_COLOR(0xDCE8F5, MONITOR_SCREEN)
+#define AICHAT_COLOR_SURFACE DESKTOP_THEME_COLOR(0xF7FAFD, MONITOR_PANEL)
+#define AICHAT_COLOR_MUTED DESKTOP_THEME_COLOR(0xE2ECF6, MONITOR_CONTROL)
+#define AICHAT_COLOR_INK DESKTOP_THEME_COLOR(0x122033, MONITOR_TEXT)
+#define AICHAT_COLOR_INK_MUTED DESKTOP_THEME_COLOR(0x53667B, MONITOR_MUTED)
+#define AICHAT_COLOR_ACCENT DESKTOP_THEME_COLOR(0x147EFB, MONITOR_CYAN)
+#define AICHAT_COLOR_ACCENT_SOFT DESKTOP_THEME_COLOR(0xD9EAFF, MONITOR_CONTROL_ACTIVE)
+#define AICHAT_COLOR_USER DESKTOP_THEME_COLOR(0xE8F1FF, MONITOR_CONTROL_ACTIVE)
+#define AICHAT_COLOR_AI DESKTOP_THEME_COLOR(0xE5F4EC, 0x102A22)
+#define AICHAT_COLOR_DIVIDER DESKTOP_THEME_COLOR(0xD9E0E7, MONITOR_BORDER)
 
 struct aichat_view;
 typedef struct {
@@ -138,7 +139,7 @@ static void render_messages(aichat_view_t *view)
         lv_obj_set_size(bubble, width, 50);
         lv_obj_t *role = label(bubble,
                                is_user ? L(DESKTOP_TEXT_AICHAT_USER) : L(DESKTOP_TEXT_AICHAT_AI),
-                               is_user ? AICHAT_COLOR_ACCENT : lv_color_hex(0x198754),
+                               is_user ? AICHAT_COLOR_ACCENT : DESKTOP_THEME_COLOR(0x198754, MONITOR_GAUGE_LOW),
                                14, 6, width - 28);
         lv_obj_set_style_text_font(role, desktop_font_get_primary(), 0);
         lv_obj_t *body = label(bubble, message.text, AICHAT_COLOR_INK, 76, 6, width - 92);
@@ -226,7 +227,7 @@ aichat_view_t *aichat_view_create(lv_obj_t *parent, aichat_app_t *app,
                                    AICHAT_COLOR_INK, 0, 0, 1);
     lv_obj_set_width(format_value, LV_PCT(100));
     lv_label_set_long_mode(format_value, LV_LABEL_LONG_WRAP);
-    view->notice = label(controls, "", lv_color_hex(0xB45309), 0, 0, 1);
+    view->notice = label(controls, "", DESKTOP_THEME_COLOR(0xB45309, MONITOR_AMBER), 0, 0, 1);
     lv_obj_set_width(view->notice, LV_PCT(100));
     lv_label_set_long_mode(view->notice, LV_LABEL_LONG_WRAP);
     lv_obj_set_height(view->notice, 72);

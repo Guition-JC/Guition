@@ -13,6 +13,7 @@ typedef enum {
     STANDBY_CLOCK = 0,
     STANDBY_PHOTOS = 1,
     STANDBY_VIDEO = 2,
+    STANDBY_PCMONITOR = 3,
 } standby_mode_t;
 
 /** @brief Selected standby media source and filename. */

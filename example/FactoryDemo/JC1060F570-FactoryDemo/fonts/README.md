@@ -24,7 +24,7 @@
 
 ## 字体来源与许可
 
-派生字体来自 Adobe 的 Source Han Sans CN VF，采用 SIL Open Font License 1.1。派生字体为 **wght=300（Light）** 的静态字体，包含固件所需字符及部分常用汉字，文件大小为 **460,556 B**。
+派生字体来自 Adobe 的 Source Han Sans CN VF，采用 SIL Open Font License 1.1。派生字体为 **wght=300（Light）** 的静态字体，覆盖设备端静态文案并包含部分常用汉字，共 1816 个 Unicode 码位，文件大小为 **461,560 B**。
 
 `Source` 是上游保留字体名，派生字体使用 `PadOSSansSC` 和 `PadOSSansSC-Light`。字体元数据保留上游版权声明、OFL 许可全文及许可 URL；其中版权声明中的 “Reserved Font Name 'Source'” 属于必要归属信息。
 

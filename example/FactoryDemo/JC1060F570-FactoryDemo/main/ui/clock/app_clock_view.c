@@ -25,31 +25,32 @@
 #include "time_policy.h"
 #include "time_service.h"
 #include "time_settings.h"
+#include "desktop_theme.h"
 
 static const char *TAG = "ClockView";
 
 /** @brief Shared fullscreen clock and settings palette. */
-#define C_CANVAS lv_color_hex(0x0E1420)
+#define C_CANVAS DESKTOP_THEME_COLOR(0x0E1420, MONITOR_SCREEN)
 
-#define C_PANEL lv_color_hex(0x151C29)
-#define C_PANEL_EDGE lv_color_hex(0x2A3547)
-#define C_CARD lv_color_hex(0x1B2436)
-#define C_TEXT lv_color_hex(0xE6EEFA)
-#define C_TEXT_MUTED lv_color_hex(0x8FA3C4)
-#define C_ACCENT lv_color_hex(0x147EFB)
-#define C_ACCENT_SOFT lv_color_hex(0x12305A)
-#define C_ACCENT_STRONG lv_color_hex(0x0B5CAD)
-#define C_ACCENT_PRESSED lv_color_hex(0x084A8F)
+#define C_PANEL DESKTOP_THEME_COLOR(0x151C29, MONITOR_PANEL)
+#define C_PANEL_EDGE DESKTOP_THEME_COLOR(0x2A3547, MONITOR_BORDER)
+#define C_CARD DESKTOP_THEME_COLOR(0x1B2436, MONITOR_CONTROL)
+#define C_TEXT DESKTOP_THEME_COLOR(0xE6EEFA, MONITOR_TEXT)
+#define C_TEXT_MUTED DESKTOP_THEME_COLOR(0x8FA3C4, MONITOR_MUTED)
+#define C_ACCENT DESKTOP_THEME_COLOR(0x147EFB, MONITOR_CYAN)
+#define C_ACCENT_SOFT DESKTOP_THEME_COLOR(0x12305A, MONITOR_CONTROL_ACTIVE)
+#define C_ACCENT_STRONG DESKTOP_THEME_COLOR(0x0B5CAD, MONITOR_CONTROL)
+#define C_ACCENT_PRESSED DESKTOP_THEME_COLOR(0x084A8F, MONITOR_CONTROL_ACTIVE)
 
 #define C_FACE_TEXT lv_color_hex(0x9FB2D0)
-#define C_DIAL_FACE lv_color_hex(0x151C29)
+#define C_DIAL_FACE DESKTOP_THEME_COLOR(0x151C29, MONITOR_PANEL)
 #define C_DIAL_RING lv_color_hex(0x3A4761)
 #define C_TICK_MAJOR lv_color_hex(0x9FB2D0)
 #define C_TICK_MINOR lv_color_hex(0x46536B)
 #define C_HOUR_HAND lv_color_hex(0xF2F6FF)
 #define C_MINUTE_HAND lv_color_hex(0x6FB6FF)
 #define C_SECOND_HAND lv_color_hex(0xFF6B6B)
-#define C_FLIP_CARD lv_color_hex(0x1B2436)
+#define C_FLIP_CARD DESKTOP_THEME_COLOR(0x1B2436, MONITOR_CONTROL)
 #define C_FLIP_SPLIT lv_color_hex(0x0B0F16)
 #define C_FLIP_EDGE lv_color_hex(0x3A4761)
 #define C_FLIP_DIGIT lv_color_hex(0xF2F6FF)
@@ -1218,10 +1219,11 @@ static lv_obj_t *settings_button(lv_obj_t *parent, const char *text, lv_event_cb
     lv_obj_set_style_radius(button, 12, 0);
     lv_obj_set_style_bg_color(button, C_ACCENT_STRONG, 0);
     lv_obj_set_style_bg_color(button, C_ACCENT_PRESSED, LV_STATE_PRESSED);
+    desktop_theme_outline(button, C_PANEL_EDGE);
     lv_obj_add_event_cb(button, callback, LV_EVENT_CLICKED, data);
     lv_obj_t *caption = lv_label_create(button);
     lv_label_set_text(caption, text);
-    lv_obj_set_style_text_color(caption, lv_color_white(), 0);
+    lv_obj_set_style_text_color(caption, DESKTOP_THEME_COLOR(0xFFFFFF, MONITOR_TEXT), 0);
     lv_obj_center(caption);
     return button;
 }

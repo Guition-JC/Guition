@@ -35,7 +35,7 @@ void desktop_sleep_view_build(lv_obj_t *parent, uint16_t screen_width, uint16_t 
                             desktop_sleep_view_time_cb_t time_cb, void *time_context);
 
 /**
- * @brief 时钟模式下刷新本地时间，包含秒值。
+ * @brief 刷新待机时钟或 PCMonitor 总览。
  */
 void desktop_sleep_view_refresh(void);
 

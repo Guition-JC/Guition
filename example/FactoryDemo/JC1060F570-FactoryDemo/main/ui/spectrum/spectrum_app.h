@@ -14,10 +14,11 @@ extern "C" {
  */
 esp_err_t spectrum_app_start(lv_obj_t *parent);
 
-/**
- * @brief Stop the private pipeline, release input ownership, and delete the view.
- */
-void spectrum_app_stop(void);
+/** Start or poll release of the private pipeline and input ownership. */
+bool spectrum_app_prepare_close(void);
+
+/** Delete the view after spectrum_app_prepare_close reports completion. */
+void spectrum_app_close(void);
 
 #ifdef __cplusplus
 }

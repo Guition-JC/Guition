@@ -1,39 +1,43 @@
 if(CONFIG_ESP_BOARD_JC8048F550 OR CONFIG_ESP_BOARD_JC8048F543)
     set(DESKTOP_ICON_RESOLUTION 800x480)
 else()
-    # Match the SPIFFS selection below, including its fresh-worktree default.
     set(DESKTOP_ICON_RESOLUTION 1024x600)
 endif()
 
+set(DESKTOP_ICON_NAMES
+    image_serial image_video img_aichat img_calculator img_clock
+    img_ethernet img_gpio img_i2ctools img_music img_pcmonitor img_picture img_setting
+    img_spectrum img_test img_touch img_usbstick img_wifi)
+set(BUILTIN_ASSET_DIR "asset/${DESKTOP_ICON_RESOLUTION}")
+set(TECH_ASSET_DIR "asset/theme-tech/${DESKTOP_ICON_RESOLUTION}")
+
+set(MUSIC_ARTWORK_SRCS
+    "${BUILTIN_ASSET_DIR}/img_album.c"
+    "${BUILTIN_ASSET_DIR}/img_disc.c"
+    "${BUILTIN_ASSET_DIR}/img_tonearm.c"
+    "asset/theme-tech/music.c")
 if(CONFIG_FACTORY_DESKTOP_ICONS_EMBEDDED)
-    set(DESKTOP_ICON_NAMES
-        image_serial image_video img_aichat img_calculator img_clock
-        img_ethernet img_gpio img_i2ctools img_music img_picture img_setting
-        img_spectrum img_test img_touch img_usbstick img_wifi)
+    set(DESKTOP_ICON_SRCS "asset/theme-tech/icons.c")
     foreach(icon IN LISTS DESKTOP_ICON_NAMES)
-        list(APPEND DESKTOP_ICON_SRCS "asset/${DESKTOP_ICON_RESOLUTION}/${icon}.c")
+        list(APPEND DESKTOP_ICON_SRCS "${BUILTIN_ASSET_DIR}/${icon}.c")
     endforeach()
-    message(STATUS "Desktop C icons: ${DESKTOP_ICON_RESOLUTION}")
 endif()
 
-# The music page always uses embedded artwork, regardless of how desktop icons
-# are loaded. Keep its three descriptors tied to the selected panel size.
-set(MUSIC_ARTWORK_SRCS
-    "asset/${DESKTOP_ICON_RESOLUTION}/img_album.c"
-    "asset/${DESKTOP_ICON_RESOLUTION}/img_disc.c"
-    "asset/${DESKTOP_ICON_RESOLUTION}/img_tonearm.c")
+include("${CMAKE_CURRENT_LIST_DIR}/ui/desktop_apps.cmake")
 
 idf_component_register(
     SRCS
+        ${DESKTOP_APP_SRCS}
         ${DESKTOP_ICON_SRCS}
         ${MUSIC_ARTWORK_SRCS}
         "app/FactoryDemo.c"
         "ui/spectrum/spectrum_app.c"
         "ui/aichat/aichat_view.c"
         "ui/desktop_ui.c"
+        "ui/desktop_theme.c"
         "ui/desktop_fullscreen_layout.c"
         "ui/desktop_big_buffer.c"
-        "ui/touch/app_touch_gesture.c"
+        "ui/desktop_exit_gesture.c"
         "ui/touch/app_touch_view.c"
         "ui/desktop_wallpaper.c"
         "ui/photo/app_photo_view.c"
@@ -61,6 +65,7 @@ idf_component_register(
         "ui/clock/app_clock_prefs.c"
         "ui/clock/app_clock_seven.c"
         "ui/settings/app_settings_view.c"
+        "ui/settings/battery_display_prefs.c"
         "ui/factorytest/app_factory_test_view.c"
         "ui/factorytest/app_ft_touch_view.c"
         "ui/usb_stick_app.c"
@@ -91,29 +96,48 @@ idf_component_register(
         "ui/factorytest"
         "ui/serial"
         "ui/power"
-    EMBED_FILES "web/settings.html"
+    EMBED_TXTFILES "web/settings.html" "web/settings_default.css" "web/settings_tech.css"
 )
 
-# Select the asset set that matches the board selected by ESP Board Manager.
-# The SPIFFS image is still mounted at /assets at runtime, so application
-# paths remain resolution-independent (for example, A:/assets/icon/img_wifi.png).
-if(CONFIG_ESP_BOARD_JC1060F570C)
-    set(ASSETS_SPIFFS_DIR ../spiffs/1024x600)
-    message(STATUS "SPIFFS assets: 1024x600 (JC1060F570C)")
-elseif(CONFIG_ESP_BOARD_JC8048F550 OR CONFIG_ESP_BOARD_JC8048F543)
-    set(ASSETS_SPIFFS_DIR ../spiffs/800x480)
-    message(STATUS "SPIFFS assets: 800x480 (JC8048F550 / JC8048F543)")
-else()
-    # A fresh worktree has no sdkconfig yet, so CONFIG_ESP_BOARD_* stays undefined
-    # until `idf.py bmgr -b jc1060f570c` writes it. Default to the 1024x600 set
-    # instead of aborting the very configure step bmgr needs.
-    set(ASSETS_SPIFFS_DIR ../spiffs/1024x600)
+target_add_binary_data(${COMPONENT_LIB} "${TECH_ASSET_DIR}/tech_music_artwork.bin" BINARY ALIGN 4)
+if(CONFIG_FACTORY_DESKTOP_ICONS_EMBEDDED)
+    target_add_binary_data(${COMPONENT_LIB} "${TECH_ASSET_DIR}/tech_desktop_icons.bin" BINARY ALIGN 4)
+endif()
+
+set(ASSETS_SPIFFS_DIR "${CMAKE_CURRENT_LIST_DIR}/../spiffs/${DESKTOP_ICON_RESOLUTION}")
+if(NOT (CONFIG_ESP_BOARD_JC1060F570C OR CONFIG_ESP_BOARD_JC8048F550 OR CONFIG_ESP_BOARD_JC8048F543))
     message(WARNING
         "No board selected yet; defaulting SPIFFS assets to 1024x600. "
         "Run `idf.py bmgr -b jc1060f570c` to select the board.")
 endif()
 
-spiffs_create_partition_image(assets ${ASSETS_SPIFFS_DIR} FLASH_IN_PROJECT)
+# SPIFFS paths include a leading slash and must fit CONFIG_SPIFFS_OBJ_NAME_LEN.
+set(ASSETS_STAGE_DIR "${CMAKE_CURRENT_BINARY_DIR}/assets")
+set(ASSETS_STAGE_COMMANDS
+    COMMAND ${CMAKE_COMMAND} -E rm -rf "${ASSETS_STAGE_DIR}"
+    COMMAND ${CMAKE_COMMAND} -E copy_directory "${ASSETS_SPIFFS_DIR}" "${ASSETS_STAGE_DIR}"
+    COMMAND ${CMAKE_COMMAND} -E copy
+        "${CMAKE_CURRENT_LIST_DIR}/${TECH_ASSET_DIR}/wallpaper.jpg"
+        "${ASSETS_STAGE_DIR}/image/wallpaper-tech.jpg")
+
+if(NOT CONFIG_FACTORY_DESKTOP_ICONS_EMBEDDED)
+    list(APPEND ASSETS_STAGE_COMMANDS
+        COMMAND ${CMAKE_COMMAND} -E copy
+            "${CMAKE_CURRENT_LIST_DIR}/${BUILTIN_ASSET_DIR}/img_pcmonitor.png"
+            "${ASSETS_STAGE_DIR}/icon/img_pcmonitor.png"
+        COMMAND ${CMAKE_COMMAND} -E copy_directory
+            "${CMAKE_CURRENT_LIST_DIR}/${TECH_ASSET_DIR}/icon" "${ASSETS_STAGE_DIR}/ticon")
+    if(EXISTS "${ASSETS_SPIFFS_DIR}/icon/img_calculator.png.png"
+            AND NOT EXISTS "${ASSETS_SPIFFS_DIR}/icon/img_calculator.png")
+        list(APPEND ASSETS_STAGE_COMMANDS
+            COMMAND ${CMAKE_COMMAND} -E rename "${ASSETS_STAGE_DIR}/icon/img_calculator.png.png"
+                "${ASSETS_STAGE_DIR}/icon/img_calculator.png")
+    endif()
+endif()
+
+add_custom_target(stage_desktop_assets ${ASSETS_STAGE_COMMANDS} VERBATIM)
+spiffs_create_partition_image(assets "${ASSETS_STAGE_DIR}"
+    FLASH_IN_PROJECT DEPENDS stage_desktop_assets)
 
 # The bundled font is packed into its own partition (see partitions.csv) and
 # memory-mapped at runtime: FreeType then reads glyphs straight out of the mapped

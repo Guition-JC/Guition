@@ -5,7 +5,7 @@ menu "FactoryDemo Configuration"
         default FACTORY_DESKTOP_ICONS_SPIFFS
         help
             Select PNG files in the assets SPIFFS partition or LVGL image
-            descriptors compiled into the application for the selected panel.
+            descriptors compiled into the application for both themes.
 
         config FACTORY_DESKTOP_ICONS_SPIFFS
             bool "PNG files from SPIFFS"

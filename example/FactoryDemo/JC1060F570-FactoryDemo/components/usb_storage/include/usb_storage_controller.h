@@ -10,6 +10,9 @@
 extern "C" {
 #endif
 
+/** @brief True while USB Serial/JTAG or the active USB device driver observes a PC connection. */
+bool usb_storage_pc_connected(void);
+
 /** @brief Serialize requests and backend callbacks through one worker-owned FIFO. */
 typedef struct usb_storage_controller usb_storage_controller_t;
 

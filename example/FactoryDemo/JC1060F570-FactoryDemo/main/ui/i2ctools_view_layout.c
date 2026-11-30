@@ -9,15 +9,20 @@
 #include "desktop_font.h"
 #include "desktop_fullscreen_layout.h"
 #include "desktop_language.h"
-#include "soc/soc_caps.h"
+#include "desktop_theme.h"
 
 #define L(key) desktop_language_lookup(key)
-#define C_BG lv_color_hex(0xDCE8F5)
-#define C_CARD lv_color_hex(0xF7FAFD)
-#define C_INK lv_color_hex(0x122033)
-#define C_MUTED lv_color_hex(0x53667B)
-#define C_SUCCESS lv_color_hex(0x197A52)
-#define C_ERROR lv_color_hex(0xA62C2C)
+#define C_BG DESKTOP_THEME_COLOR(0xDCE8F5, MONITOR_SCREEN)
+#define C_CARD DESKTOP_THEME_COLOR(0xF7FAFD, MONITOR_PANEL)
+#define C_INK DESKTOP_THEME_COLOR(0x122033, MONITOR_TEXT)
+#define C_MUTED DESKTOP_THEME_COLOR(0x53667B, MONITOR_MUTED)
+#define C_SUCCESS DESKTOP_THEME_COLOR(0x197A52, MONITOR_GAUGE_LOW)
+#define C_ERROR DESKTOP_THEME_COLOR(0xA62C2C, MONITOR_OFFLINE_COLOR)
+
+static void style_card(lv_obj_t *card, int32_t radius) {
+  i2ctools_view_plain(card, C_CARD, radius);
+  desktop_theme_outline(card, lv_color_hex(MONITOR_BORDER));
+}
 
 static lv_obj_t *hex_field(lv_obj_t *parent, const char *text,
                            int width_percent, int height_percent,
@@ -27,6 +32,7 @@ static lv_obj_t *hex_field(lv_obj_t *parent, const char *text,
   lv_textarea_set_text(field, initial);
   lv_textarea_set_accepted_chars(field, "0123456789abcdefABCDEFxX");
   lv_textarea_set_max_length(field, 4);
+  i2ctools_view_input_bind(&s_input, field, text, I2CTOOLS_INPUT_HEX);
   return field;
 }
 
@@ -40,11 +46,11 @@ static lv_obj_t *decimal_field(lv_obj_t *parent, const char *text,
   lv_textarea_set_text(field, initial);
   lv_textarea_set_accepted_chars(field, "0123456789");
   lv_textarea_set_max_length(field, 5);
+  i2ctools_view_input_bind(&s_input, field, text, I2CTOOLS_INPUT_DECIMAL);
   return field;
 }
 
-void i2ctools_view_build(lv_obj_t *parent, lv_obj_t *full_screen,
-                         lv_obj_t *close_button) {
+void i2ctools_view_build(lv_obj_t *parent, lv_obj_t *full_screen) {
   i2ctools_view_cleanup();
   s_board_bus = NULL;
   s_board_bus_available = false;
@@ -111,7 +117,7 @@ void i2ctools_view_build(lv_obj_t *parent, lv_obj_t *full_screen,
       config_fields, L(DESKTOP_TEXT_I2CTOOLS_FREQUENCY), 100, 17,
       defaults.frequency_hz == 0 ? 100
                                                     : defaults.frequency_hz / 1000);
-  lv_obj_t *configure_button = i2ctools_view_flex_button(
+  i2ctools_view_flex_button(
       config_fields, L(DESKTOP_TEXT_I2CTOOLS_BUS), 100, 15,
       i2ctools_view_configure_cb);
 
@@ -120,7 +126,7 @@ void i2ctools_view_build(lv_obj_t *parent, lv_obj_t *full_screen,
   lv_obj_set_style_pad_column(right_column, 8, 0);
 
   lv_obj_t *status_card = lv_obj_create(right_column);
-  i2ctools_view_plain(status_card, C_CARD, 12);
+  style_card(status_card, 12);
   lv_obj_set_width(status_card, LV_PCT(44));
   lv_obj_set_height(status_card, LV_PCT(100));
   lv_obj_set_layout(status_card, LV_LAYOUT_FLEX);
@@ -151,15 +157,17 @@ void i2ctools_view_build(lv_obj_t *parent, lv_obj_t *full_screen,
       operation_fields, L(DESKTOP_TEXT_I2CTOOLS_REGISTER), 100, 17, "0x00");
   s_length = decimal_field(
       operation_fields, L(DESKTOP_TEXT_I2CTOOLS_LENGTH), 100, 17, 1);
+  const char *write_data_title = L(DESKTOP_TEXT_I2CTOOLS_DATA);
   s_write_data = i2ctools_view_flex_text_field(
-      operation_fields, L(DESKTOP_TEXT_I2CTOOLS_DATA), 100, 17, "00 01 FF");
+      operation_fields, write_data_title, 100, 17, "00 01 FF");
   lv_textarea_set_accepted_chars(s_write_data, "0123456789abcdefABCDEF xX,;");
   lv_textarea_set_max_length(s_write_data, I2CTOOLS_APP_MAX_WRITE_DATA * 3U);
+  i2ctools_view_input_bind(&s_input, s_write_data, write_data_title, I2CTOOLS_INPUT_HEX_BYTES);
   s_chunk = decimal_field(operation_fields, L(DESKTOP_TEXT_I2CTOOLS_CHUNK_SIZE),
                           100, 17, 1);
 
   lv_obj_t *actions_card = lv_obj_create(right_column);
-  i2ctools_view_plain(actions_card, C_CARD, 10);
+  style_card(actions_card, 10);
   lv_obj_set_width(actions_card, LV_PCT(20));
   lv_obj_set_height(actions_card, LV_PCT(100));
   lv_obj_set_layout(actions_card, LV_LAYOUT_FLEX);
@@ -184,7 +192,7 @@ void i2ctools_view_build(lv_obj_t *parent, lv_obj_t *full_screen,
                             i2ctools_view_clear_cb);
 
   lv_obj_t *output_card = lv_obj_create(right_column);
-  i2ctools_view_plain(output_card, C_CARD, 12);
+  style_card(output_card, 12);
   lv_obj_set_width(output_card, LV_PCT(32));
   lv_obj_set_height(output_card, LV_PCT(100));
   lv_obj_set_layout(output_card, LV_LAYOUT_FLEX);
@@ -208,18 +216,9 @@ void i2ctools_view_build(lv_obj_t *parent, lv_obj_t *full_screen,
   lv_obj_set_height(s_output, LV_SIZE_CONTENT);
   lv_label_set_long_mode(s_output, LV_LABEL_LONG_WRAP);
 
-  i2ctools_view_input_init(&s_input, config_card, status_card, s_write_data,
-                           close_button);
-  i2ctools_view_input_bind(&s_input, s_i2c_num, s_input.config_keyboard, false);
-  i2ctools_view_input_bind(&s_input, s_sda, s_input.config_keyboard, false);
-  i2ctools_view_input_bind(&s_input, s_scl, s_input.config_keyboard, false);
-  i2ctools_view_input_bind(&s_input, s_freq, s_input.config_keyboard, false);
-  i2ctools_view_input_bind(&s_input, s_address, s_input.operation_keyboard, true);
-  i2ctools_view_input_bind(&s_input, s_register, s_input.operation_keyboard, true);
-  i2ctools_view_input_bind(&s_input, s_length, s_input.operation_keyboard, false);
-  i2ctools_view_input_bind(&s_input, s_write_data, s_input.operation_keyboard, true);
-  i2ctools_view_input_bind(&s_input, s_chunk, s_input.operation_keyboard, false);
-  lv_obj_set_style_text_font(parent, desktop_font_get_primary(), 0);
+  const lv_font_t *font = desktop_font_get_primary();
+  lv_obj_set_style_text_font(parent, font, 0);
+  i2ctools_view_input_init(&s_input, full_screen, font);
   if (i2ctools_app_create(&s_app) != ESP_OK) {
     i2ctools_view_status_text(L(DESKTOP_TEXT_I2CTOOLS_UNAVAILABLE), C_ERROR);
   } else if (s_board_bus_available && defaults.sda_io_num >= 0 &&

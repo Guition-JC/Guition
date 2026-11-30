@@ -116,10 +116,12 @@ esp_err_t i2ctools_app_deinit(i2ctools_app_t *app);
  * @brief Scan non-reserved 7-bit addresses from 0x08 through 0x77.
  * @param app Configured backend.
  * @param[out] result Probe states and the list of detected addresses.
+ * @param cancelled Optional callback checked between addresses.
  * @return ESP_OK on success or an ESP-IDF error code.
  */
 esp_err_t i2ctools_app_scan(i2ctools_app_t *app,
-                            i2ctools_app_scan_result_t *result);
+                            i2ctools_app_scan_result_t *result,
+                            bool (*cancelled)(void));
 
 /**
  * @brief Read len bytes beginning at an 8-bit register address.

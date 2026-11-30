@@ -1,0 +1,5 @@
+board: jc4848f540
+chip: esp32s31
+version: 1.0.0
+description: "JC4848F540 480x480 ST7102 RGB display, 16 MB Flash / 16 MB PSRAM"
+manufacturer: "GUITION"

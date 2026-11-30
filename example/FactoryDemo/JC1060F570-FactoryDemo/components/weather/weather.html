@@ -5,27 +5,33 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>JC1060 Weather</title>
   <style>
-    :root { color-scheme: light; font-family: system-ui, -apple-system, sans-serif; background: #eef5fb; color: #101a2b; }
-    body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 20px; box-sizing: border-box; }
-    main { box-sizing: border-box; width: min(100%, 520px); background: #fff; border-radius: 22px; padding: 26px; box-shadow: 0 16px 45px #a5bad155; }
-    header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-    h1 { margin: 0; font-size: 24px; }
-    h2 { margin: 26px 0 8px; font-size: 13px; letter-spacing: .06em; text-transform: uppercase; color: #53667b; }
-    .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 12px 0; }
-    input[type=text], input[type=password], select { width: 100%; box-sizing: border-box; border: 1px solid #c9d8e7; border-radius: 12px; padding: 11px 12px; font-size: 16px; }
-    button { border: 0; border-radius: 12px; padding: 12px 18px; background: #147efb; color: #fff; font-size: 16px; font-weight: 650; }
-    button.ghost { background: #e2ecf6; color: #101a2b; }
-    button:disabled { opacity: .5; }
-    a.button { display: inline-block; border-radius: 12px; padding: 10px 16px; background: #e2ecf6; color: #101a2b; font-weight: 650; text-decoration: none; }
-    .field { margin: 14px 0; }
-    .field > label { display: block; font-weight: 600; margin-bottom: 6px; }
-    .hint { margin: 6px 0 0; font-size: 13px; line-height: 1.5; color: #53667b; }
-    .checks { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-    .checks label { display: flex; align-items: center; gap: 8px; font-weight: 500; }
-    .weather-card { background: #f2f7fd; border-radius: 14px; padding: 14px; }
+    :root { color-scheme: dark; font: 16px system-ui, sans-serif; background: #000810; color: #f7f7ff; }
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 24px; }
+    main { max-width: 540px; margin: 24px auto; }
+    header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 16px; }
+    h1 { margin: 0; font-size: 26px; }
+    section { background: #081018; border: 1px solid #108ae7; border-radius: 16px; padding: 24px; margin: 22px 0; }
+    h2 { margin: 0 0 16px; font-size: 20px; color: #10dfef; }
+    .row { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+    input[type=text], input[type=password], select, button { font: inherit; border-radius: 10px; }
+    input[type=text], input[type=password], select { width: 100%; padding: 11px 12px; border: 1px solid #31506b; background: #061423; color: #f7f7ff; }
+    button { padding: 11px 16px; border: 1px solid transparent; background: #10dfef; color: #00141d; font-weight: 700; cursor: pointer; }
+    button.ghost, a.button { background: #11273b; border: 1px solid #31506b; color: #f7f7ff; }
+    button:disabled { opacity: .55; cursor: default; }
+    a.button { border-radius: 10px; padding: 9px 14px; font-weight: 650; text-decoration: none; }
+    .field { margin-top: 16px; }
+    .field > label, .field > .label { display: block; font-weight: 600; margin-bottom: 7px; }
+    .hint { margin: 6px 0 0; font-size: .875rem; line-height: 1.55; color: #b6c5d6; }
+    .checks { display: flex; flex-wrap: wrap; gap: 8px 16px; }
+    .checks label { display: flex; align-items: center; gap: 7px; }
+    .checks input { accent-color: #10dfef; }
+    .weather-card { background: #061423; border: 1px solid #31506b; border-radius: 10px; padding: 12px; }
     .weather-card .big { font-size: 20px; font-weight: 650; }
-    #message { min-height: 22px; margin-top: 14px; font-weight: 600; }
+    #message { min-height: 1.5em; margin: 14px 0 0; color: #b6dcf7; }
+    :focus-visible { outline: 2px solid #10dfef; outline-offset: 3px; }
     [hidden] { display: none !important; }
+    @media (max-width: 420px) { body { padding: 16px; } main { margin-top: 10px; } section { padding: 18px; } }
   </style>
 </head>
 <body>
@@ -35,49 +41,56 @@
     <a class="button" href="/" data-i18n="back">设备设置</a>
   </header>
 
-  <h2 data-i18n="weather">天气</h2>
-  <div class="field">
-    <label for="provider" data-i18n="provider">天气服务</label>
-    <select id="provider">
-      <option value="openweather">OpenWeather</option>
-      <option value="seniverse" id="provider-seniverse">心知天气</option>
-    </select>
-    <p class="hint" id="provider-hint"></p>
-  </div>
-  <div class="field">
-    <label for="key" data-i18n="api-key">API Key</label>
-    <input type="password" id="key" autocomplete="off" spellcheck="false">
-    <p class="hint" id="key-hint"></p>
-  </div>
-  <div class="field">
-    <span class="label" data-i18n="location" style="display:block;font-weight:600;margin-bottom:6px">定位方式</span>
-    <div class="checks">
-      <label><input type="radio" name="location" value="ip"> <span data-i18n="location-ip">自动定位（IP）</span></label>
-      <label><input type="radio" name="location" value="city"> <span data-i18n="location-city">手动输入城市</span></label>
+  <section>
+    <h2 data-i18n="weather">天气设置</h2>
+    <div class="field">
+      <label for="provider" data-i18n="provider">天气服务</label>
+      <select id="provider">
+        <option value="openweather">OpenWeather</option>
+        <option value="seniverse" id="provider-seniverse">心知天气</option>
+      </select>
+      <p class="hint" id="provider-hint"></p>
     </div>
-    <p class="hint" id="location-hint"></p>
-  </div>
-  <div class="field" id="city-field">
-    <label for="city" data-i18n="city">城市</label>
-    <input type="text" id="city" maxlength="48" spellcheck="false">
-    <p class="hint" id="city-hint"></p>
-  </div>
+    <div class="field">
+      <label for="key" data-i18n="api-key">API Key</label>
+      <input type="password" id="key" autocomplete="off" spellcheck="false">
+      <p class="hint" id="key-hint"></p>
+    </div>
+    <div class="field">
+      <span class="label" data-i18n="location">定位方式</span>
+      <div class="checks">
+        <label><input type="radio" name="location" value="ip"> <span data-i18n="location-ip">自动定位（IP）</span></label>
+        <label><input type="radio" name="location" value="city"> <span data-i18n="location-city">手动输入城市</span></label>
+      </div>
+      <p class="hint" id="location-hint"></p>
+    </div>
+    <div class="field" id="city-field">
+      <label for="city" data-i18n="city">城市</label>
+      <input type="text" id="city" maxlength="48" spellcheck="false">
+      <p class="hint" id="city-hint"></p>
+    </div>
 
-  <h2 data-i18n="current">当前天气</h2>
-  <div class="weather-card">
-    <div class="big" id="weather-line">--</div>
-    <p class="hint" id="weather-meta"></p>
-  </div>
-  <div class="row">
-    <button type="button" class="ghost" id="refresh" data-i18n="refresh">立即更新</button>
-    <button type="button" id="save" data-i18n="save">保存</button>
-  </div>
+    <div class="row">
+      <button type="button" id="save" data-i18n="save">保存</button>
+    </div>
+  </section>
+
+  <section>
+    <h2 data-i18n="current">当前天气</h2>
+    <div class="weather-card">
+      <div class="big" id="weather-line">--</div>
+      <p class="hint" id="weather-meta"></p>
+    </div>
+    <div class="row">
+      <button type="button" class="ghost" id="refresh" data-i18n="refresh">立即更新</button>
+    </div>
+  </section>
   <div id="message" role="status" aria-live="polite"></div>
 </main>
 <script>
   const I18N = {
     zh: {
-      title: "天气", back: "设备设置", weather: "天气", current: "当前天气",
+      title: "天气", back: "设备设置", weather: "天气设置", current: "当前天气",
       provider: "天气服务", "api-key": "API Key", location: "定位方式",
       "location-ip": "自动定位（IP）", "location-city": "手动输入城市", city: "城市",
       refresh: "立即更新", save: "保存",
@@ -93,7 +106,7 @@
       updated: "更新时间", never: "暂无数据", unsupported: "当前字体不支持中文界面",
     },
     en: {
-      title: "Weather", back: "Device settings", weather: "Weather", current: "Current weather",
+      title: "Weather", back: "Device settings", weather: "Weather settings", current: "Current weather",
       provider: "Provider", "api-key": "API key", location: "Location",
       "location-ip": "Automatic (IP)", "location-city": "Enter a city", city: "City",
       refresh: "Update now", save: "Save",

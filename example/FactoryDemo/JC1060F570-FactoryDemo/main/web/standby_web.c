@@ -12,7 +12,12 @@
 #include "standby_prefs.h"
 #include "video_player_service.h"
 
-static const char *const mode_names[] = {"clock", "photos", "video"};
+static const char *const mode_names[] = {
+    [STANDBY_CLOCK] = "clock",
+    [STANDBY_PHOTOS] = "photos",
+    [STANDBY_VIDEO] = "video",
+    [STANDBY_PCMONITOR] = "pcmonitor",
+};
 
 /**
  * @brief Create a caller-owned media source and name object.
@@ -103,13 +108,16 @@ const char *standby_web_apply(const cJSON *root)
         bool valid = cJSON_IsString(mode) && integer(interval, 3, 30) &&
             (interval->valueint == 3 || interval->valueint == 5 ||
              interval->valueint == 10 || interval->valueint == 30) &&
-            cJSON_IsArray(photos) && cJSON_GetArraySize(photos) <= STANDBY_MAX_PHOTOS;
-        int selected_mode = -1;
-        if (cJSON_IsString(mode)) {
-            for (int i = 0; i < 3; ++i)
-                if (strcmp(mode->valuestring, mode_names[i]) == 0) selected_mode = i;
+            cJSON_IsArray(photos) && (size_t)cJSON_GetArraySize(photos) <= STANDBY_MAX_PHOTOS;
+        const size_t mode_count = sizeof(mode_names) / sizeof(mode_names[0]);
+        size_t selected_mode = 0;
+        if (valid) {
+            while (selected_mode < mode_count &&
+                   strcmp(mode->valuestring, mode_names[selected_mode]) != 0) {
+                ++selected_mode;
+            }
         }
-        valid = valid && selected_mode >= 0;
+        valid = valid && selected_mode < mode_count;
         if (valid) {
             draft->mode = (standby_mode_t)selected_mode;
             draft->photo_interval_seconds = (uint16_t)interval->valueint;

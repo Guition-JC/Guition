@@ -11,6 +11,7 @@
 #include "assets_storage.h"
 #include "weather_rules.h"
 #include "weather_service.h"
+#include "desktop_theme.h"
 
 #define TAG "WeatherBar"
 #define L(key) desktop_language_lookup(key)
@@ -25,7 +26,7 @@
 #define WEATHER_BAR_ICON_DIRECTORY "A:/assets/icon/weather/"
 #define WEATHER_BAR_ICON_SUFFIX ".png"
 
-#define C_SYSTEM_TEXT lv_color_hex(0xF8FBFF)
+#define C_SYSTEM_TEXT DESKTOP_THEME_COLOR(0xF8FBFF, MONITOR_TEXT)
 
 static lv_obj_t *s_row;
 static lv_obj_t *s_place;

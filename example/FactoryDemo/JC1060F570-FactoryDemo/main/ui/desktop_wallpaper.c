@@ -9,6 +9,7 @@
 #include <string.h>
 #include <sys/stat.h>
 
+#include "desktop_theme.h"
 #include "esp_attr.h"
 #include "esp_log.h"
 #include "wallpaper_store.h"
@@ -16,6 +17,7 @@
 #define TAG "desktop_wallpaper"
 
 static const char *const s_default_path = WALLPAPER_DEFAULT_PATH;
+static const char *const s_theme_path = "A:/assets/image/wallpaper-tech.jpg";
 
 static lv_obj_t *s_image;
 /** @brief Persist a copy of the wallpaper path in NVS. */
@@ -29,11 +31,16 @@ static bool path_is_readable(const char *path)
     if (!wallpaper_store_posix_path(path, posix, sizeof(posix))) {
         return false;
     }
-    return stat(posix, &info) == 0 && S_ISREG(info.st_mode);
+    if (stat(posix, &info) != 0 || !S_ISREG(info.st_mode)) {
+        return false;
+    }
+
+    lv_image_header_t header;
+    return lv_image_decoder_get_info(path, &header) == LV_RESULT_OK;
 }
 
 /**
- * @brief Resolve the wallpaper from the stored path, then the built-in default.
+ * @brief Resolve the stored wallpaper, the theme wallpaper, or the built-in default.
  * @param [out] out Buffer receiving the resolved wallpaper path.
  * @param capacity Buffer capacity in bytes.
  */
@@ -51,6 +58,14 @@ static void resolve_path(char *out, size_t capacity)
         ESP_LOGW(TAG, "stored wallpaper is not readable: %s", stored);
     } else if (load_ret != ESP_OK) {
         ESP_LOGW(TAG, "stored wallpaper record rejected: %s", esp_err_to_name(load_ret));
+    }
+
+    if (DESKTOP_THEME_TECH) {
+        if (path_is_readable(s_theme_path)) {
+            snprintf(out, capacity, "%s", s_theme_path);
+            return;
+        }
+        ESP_LOGW(TAG, "theme wallpaper unavailable: %s", s_theme_path);
     }
 
     if (path_is_readable(s_default_path)) {
