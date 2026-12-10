@@ -27,7 +27,7 @@ typedef struct {
 
 /**
  * @brief Scan regular files with safe names; the catalog filters extensions.
- * @return true when the directory was opened, false for invalid or unavailable roots.
+ * @return true for a completed scan, false for invalid roots or filesystem errors. Partial entries remain usable.
  */
 bool photo_source_scan(const char *posix_root, photo_source_list_t *list);
 

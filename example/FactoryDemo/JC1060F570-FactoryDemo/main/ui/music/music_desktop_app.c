@@ -14,6 +14,9 @@ static void stop_music_service(void *context)
 
 static bool prepare_music_close(void)
 {
+    if (!app_music_view_prepare_close()) {
+        return false;
+    }
     if (!desktop_app_close_work_poll(&s_music_close_work, stop_music_service, NULL)) {
         return false;
     }

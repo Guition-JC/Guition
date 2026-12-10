@@ -41,6 +41,9 @@ void app_settings_view_build(lv_obj_t *parent,
                                app_settings_view_font_cb_t font_cb,
                                app_settings_view_theme_cb_t theme_cb);
 
+/** Detach the standby picker and wait for its background scan to release storage. */
+bool app_settings_view_prepare_close(void);
+
 /**
  * @brief Clear page-owned widget references.
  */

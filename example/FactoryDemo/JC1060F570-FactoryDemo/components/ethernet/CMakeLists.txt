@@ -12,4 +12,6 @@ idf_component_register(
         ethernet_init
         iperf
         lwip
+    PRIV_REQUIRES
+        nvs_flash
 )

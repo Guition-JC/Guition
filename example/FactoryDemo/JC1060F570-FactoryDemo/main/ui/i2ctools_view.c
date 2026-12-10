@@ -23,8 +23,8 @@
 #define C_SUCCESS DESKTOP_THEME_COLOR(0x197A52, MONITOR_GAUGE_LOW)
 #define C_ERROR DESKTOP_THEME_COLOR(0xA62C2C, MONITOR_OFFLINE_COLOR)
 #define TAG "I2CToolsUI"
-#define I2CTOOLS_SCAN_STACK_SIZE 3072U
-#define I2CTOOLS_SCAN_POLL_MS 40U
+#define I2CTOOLS_OPERATION_STACK_SIZE 3072U
+#define I2CTOOLS_OPERATION_POLL_MS 40U
 #define I2CTOOLS_VIEW_MAX_COMM_LINES 30U
 #define I2CTOOLS_VIEW_COMM_LINE_MAX 160U
 #define I2CTOOLS_VIEW_COMM_TEXT_MAX \
@@ -48,10 +48,15 @@ i2c_master_bus_config_t s_board_bus_config;
 i2c_master_bus_handle_t s_board_bus;
 bool s_board_bus_available;
 
-static lv_timer_t *s_scan_timer;
-static atomic_bool s_scan_done;
-static atomic_bool s_scan_cancelled;
-static i2ctools_app_scan_result_t s_scan_result;
+static lv_timer_t *s_operation_timer;
+static atomic_bool s_operation_done;
+static atomic_bool s_operation_cancelled;
+static union {
+  i2ctools_app_scan_result_t scan;
+  i2ctools_app_dump_result_t dump;
+} s_result;
+static uint8_t s_dump_address;
+static uint8_t s_dump_chunk_size;
 
 /** @brief LVGL-owned communication log storage, approximately 9.6 KB; not accessed by DMA or ISRs. */
 EXT_RAM_BSS_ATTR static char s_comm_lines[I2CTOOLS_VIEW_MAX_COMM_LINES]
@@ -187,7 +192,7 @@ static bool read_operation(uint8_t *address, uint8_t *register_address,
 }
 
 static bool app_ready(void) {
-  if (s_scan_timer != NULL) {
+  if (s_operation_timer != NULL) {
     return false;
   }
   if (s_app == NULL) {
@@ -203,7 +208,7 @@ static bool app_ready(void) {
 
 void i2ctools_view_configure_cb(lv_event_t *event) {
   (void)event;
-  if (s_scan_timer != NULL) {
+  if (s_operation_timer != NULL) {
     return;
   }
   i2ctools_app_config_t config;
@@ -237,27 +242,30 @@ void i2ctools_view_configure_cb(lv_event_t *event) {
   }
 }
 
-static bool scan_cancelled(void) {
-  return atomic_load(&s_scan_cancelled);
+static bool operation_cancelled(void) {
+  return atomic_load(&s_operation_cancelled);
 }
 
 static void scan_task(void *arg) {
-  (void)i2ctools_app_scan(arg, &s_scan_result, scan_cancelled);
-  atomic_store(&s_scan_done, true);
+  (void)i2ctools_app_scan(arg, &s_result.scan, operation_cancelled);
+  atomic_store(&s_operation_done, true);
   vTaskDelete(NULL);
 }
 
-static void scan_poll(lv_timer_t *timer) {
-  if (!atomic_load(&s_scan_done)) {
-    return;
+static bool operation_finished(lv_timer_t *timer) {
+  if (!atomic_load(&s_operation_done)) {
+    return false;
   }
   lv_timer_delete(timer);
-  s_scan_timer = NULL;
-  if (scan_cancelled()) {
+  s_operation_timer = NULL;
+  return !operation_cancelled();
+}
+
+static void scan_poll(lv_timer_t *timer) {
+  if (!operation_finished(timer)) {
     return;
   }
-
-  const i2ctools_app_scan_result_t *result = &s_scan_result;
+  const i2ctools_app_scan_result_t *result = &s_result.scan;
   char output[1024];
   size_t used = (size_t)snprintf(output, sizeof(output),
                                  L(DESKTOP_TEXT_I2CTOOLS_FOUND_COUNT),
@@ -275,25 +283,28 @@ static void scan_poll(lv_timer_t *timer) {
                             error == ESP_OK ? C_SUCCESS : C_ERROR);
 }
 
-void i2ctools_view_scan_cb(lv_event_t *event) {
-  (void)event;
-  if (!app_ready()) {
-    return;
-  }
-  atomic_store(&s_scan_done, false);
-  atomic_store(&s_scan_cancelled, false);
-  s_scan_timer = lv_timer_create(scan_poll, I2CTOOLS_SCAN_POLL_MS, NULL);
-  if (s_scan_timer == NULL ||
-      xTaskCreate(scan_task, "i2c-scan", I2CTOOLS_SCAN_STACK_SIZE, s_app,
+static bool start_operation(TaskFunction_t worker, lv_timer_cb_t poll) {
+  atomic_store(&s_operation_done, false);
+  atomic_store(&s_operation_cancelled, false);
+  s_operation_timer = lv_timer_create(poll, I2CTOOLS_OPERATION_POLL_MS, NULL);
+  if (s_operation_timer == NULL ||
+      xTaskCreate(worker, "i2c-tools", I2CTOOLS_OPERATION_STACK_SIZE, s_app,
                   tskIDLE_PRIORITY + 1, NULL) != pdPASS) {
-    if (s_scan_timer != NULL) {
-      lv_timer_delete(s_scan_timer);
-      s_scan_timer = NULL;
+    if (s_operation_timer != NULL) {
+      lv_timer_delete(s_operation_timer);
+      s_operation_timer = NULL;
     }
     i2ctools_view_status_text(i2ctools_app_error_name(ESP_ERR_NO_MEM), C_ERROR);
-    return;
+    return false;
   }
-  i2ctools_view_status_text(L(DESKTOP_TEXT_I2CTOOLS_SCANNING), C_MUTED);
+  return true;
+}
+
+void i2ctools_view_scan_cb(lv_event_t *event) {
+  (void)event;
+  if (app_ready() && start_operation(scan_task, scan_poll)) {
+    i2ctools_view_status_text(L(DESKTOP_TEXT_I2CTOOLS_SCANNING), C_MUTED);
+  }
 }
 
 void i2ctools_view_read_cb(lv_event_t *event) {
@@ -359,24 +370,18 @@ void i2ctools_view_write_cb(lv_event_t *event) {
                             error == ESP_OK ? C_SUCCESS : C_ERROR);
 }
 
-void i2ctools_view_dump_cb(lv_event_t *event) {
-  (void)event;
-  if (!app_ready()) {
+static void dump_task(void *arg) {
+  (void)i2ctools_app_dump_registers(arg, s_dump_address, s_dump_chunk_size,
+                                    &s_result.dump, operation_cancelled);
+  atomic_store(&s_operation_done, true);
+  vTaskDelete(NULL);
+}
+
+static void dump_poll(lv_timer_t *timer) {
+  if (!operation_finished(timer)) {
     return;
   }
-  uint8_t address;
-  uint8_t register_address;
-  uint8_t chunk_size;
-  size_t length;
-  if (!read_operation(&address, &register_address, &length, &chunk_size)) {
-    i2ctools_view_status_text(L(DESKTOP_TEXT_I2CTOOLS_INVALID_INPUT), C_ERROR);
-    return;
-  }
-  (void)register_address;
-  (void)length;
-  i2ctools_app_dump_result_t result;
-  const esp_err_t error =
-      i2ctools_app_dump_registers(s_app, address, chunk_size, &result);
+  const i2ctools_app_dump_result_t *result = &s_result.dump;
   char output[1400] = {0};
   size_t used = 0;
   for (size_t offset = 0;
@@ -387,7 +392,7 @@ void i2ctools_view_dump_cb(lv_event_t *event) {
     for (size_t index = 0; index < 16U; ++index) {
       const size_t pos = offset + index;
       used += (size_t)snprintf(output + used, sizeof(output) - used, "%s%02X",
-                               result.valid[pos] ? "" : "XX", result.data[pos]);
+                               result->valid[pos] ? "" : "XX", result->data[pos]);
       if (index != 15U) {
         used += (size_t)snprintf(output + used, sizeof(output) - used, " ");
       }
@@ -395,31 +400,49 @@ void i2ctools_view_dump_cb(lv_event_t *event) {
     used += (size_t)snprintf(output + used, sizeof(output) - used, "\n");
   }
   communication_append(output);
+  const esp_err_t error = result->first_error;
   i2ctools_view_status_text(error == ESP_OK ? L(DESKTOP_TEXT_I2CTOOLS_SUCCESS)
                                             : i2ctools_app_error_name(error),
                             error == ESP_OK ? C_SUCCESS : C_ERROR);
 }
 
+void i2ctools_view_dump_cb(lv_event_t *event) {
+  (void)event;
+  if (!app_ready()) {
+    return;
+  }
+  uint8_t register_address;
+  size_t length;
+  if (!read_operation(&s_dump_address, &register_address, &length,
+                      &s_dump_chunk_size)) {
+    i2ctools_view_status_text(L(DESKTOP_TEXT_I2CTOOLS_INVALID_INPUT), C_ERROR);
+    return;
+  }
+  if (start_operation(dump_task, dump_poll)) {
+    i2ctools_view_status_text(L(DESKTOP_TEXT_I2CTOOLS_DUMP), C_MUTED);
+  }
+}
+
 void i2ctools_view_clear_cb(lv_event_t *event) {
   (void)event;
   communication_clear();
-  if (s_scan_timer == NULL) {
+  if (s_operation_timer == NULL) {
     i2ctools_view_status_text(L(DESKTOP_TEXT_I2CTOOLS_READY), C_SUCCESS);
   }
 }
 
 bool i2ctools_view_prepare_close(void) {
-  if (s_scan_timer == NULL || atomic_load(&s_scan_done)) {
+  if (s_operation_timer == NULL || atomic_load(&s_operation_done)) {
     return true;
   }
-  atomic_store(&s_scan_cancelled, true);
+  atomic_store(&s_operation_cancelled, true);
   return false;
 }
 
 void i2ctools_view_cleanup(void) {
-  if (s_scan_timer != NULL) {
-    lv_timer_delete(s_scan_timer);
-    s_scan_timer = NULL;
+  if (s_operation_timer != NULL) {
+    lv_timer_delete(s_operation_timer);
+    s_operation_timer = NULL;
   }
   i2ctools_view_input_cleanup(&s_input);
   if (s_app != NULL) {

@@ -52,6 +52,8 @@ typedef struct {
     esp_err_t last_error;
     /** Sequence of the last asynchronous failure, or zero before any failure. */
     uint32_t error_id;
+    /** Demux or decode is still running, including queued frames after EOS. */
+    bool playback_active;
 } video_player_snapshot_t;
 
 /**

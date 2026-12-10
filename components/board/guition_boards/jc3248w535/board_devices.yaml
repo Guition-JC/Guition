@@ -47,8 +47,8 @@ devices:
       touch_config:
         x_max: 320
         y_max: 480
-        rst_gpio_num: -1
-        int_gpio_num: -1
+        rst_gpio_num: -1 # TP RST: no GPIO recorded; a wired reset GPIO is required for hardware reset.
+        int_gpio_num: -1 # TP INT: GPIO3; use this GPIO for interrupts.
         levels:
           reset: 0
           interrupt: 0
@@ -95,3 +95,23 @@ devices:
         frequency: SDMMC_FREQ_DEFAULT
     peripherals:
       - spi_name: spi_sdcard
+
+  - name: audio_dac
+    type: audio_codec
+    chip: internal
+    config:
+      adc_enabled: false
+      dac_enabled: true
+    peripherals:
+      - i2s_name: i2s_audio_out
+
+
+  - name: button_boot
+    type: button
+    sub_type: gpio
+    config:
+      active_level: 0
+      enable_power_save: false
+      disable_pull: false
+    peripherals:
+      - gpio_name: gpio_boot

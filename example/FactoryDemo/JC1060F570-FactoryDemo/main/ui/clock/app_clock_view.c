@@ -82,7 +82,12 @@ static const char *TAG = "ClockView";
 #define CLOCK_DIGITS 6U
 
 /** @brief LVGL asset paths and matching POSIX paths used for presence checks. */
-#define CLOCK_DIGITS_BACKGROUND_LV "A:/assets/clock/clock_background.jpg"
+#if CONFIG_ESP_BOARD_JC8048F550 && CONFIG_SPIRAM_RODATA
+#include "clock_background.h"
+#define CLOCK_DIGITS_BACKGROUND (&clock_background)
+#else
+#define CLOCK_DIGITS_BACKGROUND "A:/assets/clock/clock_background.jpg"
+#endif
 #define CLOCK_DIGITS_BACKGROUND_PROBE "/assets/clock/clock_background.jpg"
 #define CLOCK_DIGITS_TUBE_LV "A:/assets/clock/%u.png"
 #define CLOCK_DIGITS_TUBE_PROBE "/assets/clock/%u.png"
@@ -678,6 +683,7 @@ static void digits_tube_path(char *out, size_t size, uint8_t digit)
     snprintf(out, size, CLOCK_DIGITS_TUBE_LV, (unsigned)digit);
 }
 
+#if !CONFIG_ESP_BOARD_JC8048F550
 static bool digits_readable(const char *path)
 {
     FILE *probe = fopen(path, "rb");
@@ -706,13 +712,14 @@ static bool digits_art_present(void)
     }
     return true;
 }
+#endif
 
 /**
  * @brief Release only cache entries belonging to the image-digit style.
  */
 static void digits_cache_drop(void)
 {
-    lv_image_cache_drop(CLOCK_DIGITS_BACKGROUND_LV);
+    lv_image_cache_drop(CLOCK_DIGITS_BACKGROUND);
     char path[CLOCK_TUBE_PATH_MAX];
     for (uint8_t digit = 0U; digit < CLOCK_DIGITS_TUBES; ++digit) {
         digits_tube_path(path, sizeof(path), digit);
@@ -764,6 +771,10 @@ static lv_obj_t *digits_tube_create(const app_clock_digits_box_t *box, uint8_t d
     digits_tube_path(path, sizeof(path), digit);
 
     lv_image_set_src(tube, path);
+    if (lv_image_get_src(tube) == NULL) {
+        lv_obj_delete(tube);
+        return NULL;
+    }
     lv_obj_set_pos(tube, box->x, box->y);
     lv_obj_set_size(tube, box->width, box->height);
     lv_image_set_antialias(tube, true);
@@ -781,7 +792,7 @@ static bool digits_backdrop_decodes(void)
              (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
              (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM));
     lv_image_decoder_dsc_t dsc;
-    if (lv_image_decoder_open(&dsc, CLOCK_DIGITS_BACKGROUND_LV, NULL) != LV_RESULT_OK) {
+    if (lv_image_decoder_open(&dsc, CLOCK_DIGITS_BACKGROUND, NULL) != LV_RESULT_OK) {
         return false;
     }
     lv_image_decoder_close(&dsc);
@@ -796,18 +807,22 @@ static bool digits_backdrop_decodes(void)
  */
 static bool digits_build(int32_t width, int32_t height)
 {
-    if (s_face == NULL || !digits_art_present()) {
+    if (s_face == NULL) {
         return false;
     }
 
+#if !CONFIG_ESP_BOARD_JC8048F550
+    if (!digits_art_present()) {
+        return false;
+    }
     digits_cache_drop();
+#endif
     if (!digits_backdrop_decodes()) {
         ESP_LOGW(TAG, "no room for the clock backdrop beside the desktop; clearing the image cache");
         /** Retry the backdrop after releasing the shared image cache. */
         lv_image_cache_drop(NULL);
         if (!digits_backdrop_decodes()) {
-            ESP_LOGW(TAG, "clock backdrop cannot be decoded: %s",
-                     CLOCK_DIGITS_BACKGROUND_LV);
+            ESP_LOGW(TAG, "clock backdrop cannot be decoded");
             return false;
         }
     }
@@ -817,9 +832,9 @@ static bool digits_build(int32_t width, int32_t height)
     if (background == NULL) {
         return false;
     }
-    lv_image_set_src(background, CLOCK_DIGITS_BACKGROUND_LV);
+    lv_image_set_src(background, CLOCK_DIGITS_BACKGROUND);
     if (lv_image_get_src(background) == NULL) {
-        ESP_LOGW(TAG, "clock backdrop could not be decoded: %s", CLOCK_DIGITS_BACKGROUND_LV);
+        ESP_LOGW(TAG, "clock backdrop could not be decoded");
         digits_teardown();
         return false;
     }
@@ -851,18 +866,19 @@ static bool digits_build(int32_t width, int32_t height)
 
 /**
  * @brief Update changed image slots and hide them while local time is unavailable.
+ * @return false if a requested digit could not be loaded.
  */
-static void digits_show(void)
+static bool digits_show(void)
 {
     if (!s_digits_built) {
-        return;
+        return true;
     }
 
     if (!s_time_valid) {
         for (size_t index = 0; index < (size_t)CLOCK_DIGITS; ++index) {
             lv_obj_add_flag(s_digit_slot[index].tube, LV_OBJ_FLAG_HIDDEN);
         }
-        return;
+        return true;
     }
     for (size_t index = 0; index < (size_t)CLOCK_DIGITS; ++index) {
         clock_digit_slot_t *slot = &s_digit_slot[index];
@@ -878,7 +894,12 @@ static void digits_show(void)
         char path[CLOCK_TUBE_PATH_MAX];
         digits_tube_path(path, sizeof(path), digit);
         lv_image_set_src(tube, path);
+        if (lv_image_get_src(tube) == NULL) {
+            ESP_LOGW(TAG, "clock digit unavailable: %s", path);
+            return false;
+        }
     }
+    return true;
 }
 
 /**
@@ -1824,7 +1845,14 @@ static void clock_render_face(void)
         break;
     case APP_CLOCK_STYLE_IMAGE:
 
-        digits_show();
+        if (!digits_show()) {
+            digits_teardown();
+            s_style = APP_CLOCK_STYLE_SEVEN_SEGMENT;
+            s_face_built = seven_build();
+            if (s_face_built) {
+                seven_begin(false);
+            }
+        }
         break;
     default:
         analog_begin();

@@ -44,3 +44,32 @@ peripherals:
         quadwp_io_num: -1
         quadhd_io_num: -1
         max_transfer_sz: 4096
+
+  - name: i2s_audio_out
+    type: i2s
+    role: master
+    format: std-out
+    config:
+      port: 0
+      sample_rate_hz: 48000
+      data_bit_width: 16
+      slot_mode: I2S_SLOT_MODE_STEREO
+      slot_mask: I2S_STD_SLOT_BOTH
+      ws_width: 16
+      bit_shift: true
+      pins:
+        mclk: -1
+        bclk: 42
+        ws: 2
+        dout: 41  # 接音频器件 DIN，方向为主控输出。
+        din: -1
+
+
+  - name: gpio_boot
+    type: gpio
+    config:
+      pin: 0
+      mode: GPIO_MODE_INPUT
+      pull_up: true
+      pull_down: false
+      intr_type: GPIO_INTR_DISABLE

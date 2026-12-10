@@ -29,6 +29,15 @@ esp_err_t serial_terminal_init(void);
  */
 bool serial_terminal_is_ready(void);
 
+/** Read the active pins if the UART1 terminal is ready. */
+bool serial_terminal_get_pins(int *tx, int *rx);
+
+/** Check GPIO capabilities and whether a pin is available for the UART1 terminal. */
+bool serial_terminal_pin_available(serial_terminal_direction_t direction, int pin);
+
+/** Apply and persist the UART1 pin pair. Called from the terminal UI. */
+esp_err_t serial_terminal_set_pins(int tx, int rx);
+
 /**
  * @brief Send one line and record it in the terminal history on success.
  * @param text Null-terminated message; CRLF is appended if it has no line ending.

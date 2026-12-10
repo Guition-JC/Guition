@@ -7,6 +7,8 @@ devices:
       adc_enabled: false
       dac_enabled: true
     peripherals:
+      - pa_name: gpio_pa_control
+        active_level: 1
       - i2s_name: i2s_audio_out
 
   - name: audio_adc
@@ -63,8 +65,8 @@ devices:
       touch_config:
         x_max: 360
         y_max: 360
-        rst_gpio_num: 9
-        int_gpio_num: 8
+        rst_gpio_num: 9 # TP RST: GPIO9; use this GPIO for hardware reset.
+        int_gpio_num: 8 # TP INT: GPIO8; use this GPIO for interrupts.
         levels:
           reset: 0
           interrupt: 0
@@ -129,3 +131,23 @@ devices:
           cd: -1
           wp: -1
         ldo_chan_id: -1
+
+  - name: button_boot
+    type: button
+    sub_type: gpio
+    config:
+      active_level: 0
+      enable_power_save: false
+      disable_pull: false
+    peripherals:
+      - gpio_name: gpio_boot
+
+  - name: knob
+    type: knob
+    sub_type: gpio
+    config:
+      gpio_encoder_a: 7
+      gpio_encoder_b: 6
+      default_direction: 0
+      enable_power_save: false
+      use_rtc: false

@@ -9,51 +9,16 @@ extern "C" {
 #endif
 
 typedef struct {
-    lv_color_t canvas;
-    lv_color_t surface;
-    lv_color_t ink;
-    lv_color_t ink_muted;
-} desktop_fullscreen_layout_colors_t;
-
-typedef struct {
     lv_obj_t *root;
-    lv_obj_t *header;
-    lv_obj_t *title_block;
-    lv_obj_t *actions;
     lv_obj_t *content;
-    lv_obj_t *title;
-    lv_obj_t *subtitle;
     lv_obj_t *status;
 } desktop_fullscreen_layout_t;
 
-/**
- * @brief Create the shared fullscreen header and content layout directly in parent.
- * @param parent Parent object for the layout.
- * @param colors Colors used for the layout.
- * @param title Page title.
- * @param subtitle Page subtitle.
- * @param status Status text.
- * @param [out] layout Receives the created widget references.
- * @return true if the layout was created.
- */
+/** Create fullscreen content with an optional status row. Pass NULL to omit the row. */
 bool desktop_fullscreen_layout_create(lv_obj_t *parent,
-                                    const desktop_fullscreen_layout_colors_t *colors,
-                                    const char *title,
-                                    const char *subtitle,
-                                    const char *status,
-                                    desktop_fullscreen_layout_t *layout);
-
-/**
- * @brief Hide the page title and subtitle, leaving the status row centred.
- * @param layout Layout whose title and subtitle are hidden.
- */
-void desktop_fullscreen_layout_remove_page_title(desktop_fullscreen_layout_t *layout);
-
-/**
- * @brief Hide the header and expand content to the full page height.
- * @param layout Layout whose header is hidden.
- */
-void desktop_fullscreen_layout_remove_page_header(desktop_fullscreen_layout_t *layout);
+                                     lv_color_t canvas,
+                                     const char *status,
+                                     desktop_fullscreen_layout_t *layout);
 
 /**
  * @brief Create a flex panel with percentage width and theme styling.

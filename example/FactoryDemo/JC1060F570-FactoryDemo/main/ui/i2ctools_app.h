@@ -152,18 +152,20 @@ esp_err_t i2ctools_app_write_registers(i2ctools_app_t *app,
                                        const uint8_t *data, size_t len);
 
 /**
- * @brief Read the 128-byte register space in 1-, 2-, or 4-byte chunks. Failed chunks remain invalid; return the
- * first error after attempting the complete dump.
+ * @brief Read the 128-byte register space in 1-, 2-, or 4-byte chunks.
+ * Failed and unread chunks remain invalid in the result.
  * @param app Configured backend.
  * @param device_address 7-bit device address.
  * @param chunk_size Number of bytes to read per transaction.
  * @param[out] result Dump data and validity flags.
+ * @param cancelled Optional cancellation callback checked between transfers.
  * @return ESP_OK on success or the first ESP-IDF error code encountered.
  */
 esp_err_t i2ctools_app_dump_registers(i2ctools_app_t *app,
                                       uint8_t device_address,
                                       uint8_t chunk_size,
-                                      i2ctools_app_dump_result_t *result);
+                                      i2ctools_app_dump_result_t *result,
+                                      bool (*cancelled)(void));
 
 /**
  * @brief Return the ESP-IDF textual name for an operation result.

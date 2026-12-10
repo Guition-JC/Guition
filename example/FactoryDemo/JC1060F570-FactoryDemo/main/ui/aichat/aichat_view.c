@@ -169,21 +169,13 @@ aichat_view_t *aichat_view_create(lv_obj_t *parent, aichat_app_t *app,
     view->intent_cb = intent_cb;
     view->user_data = user_data;
     view->root = lv_obj_create(parent);
-    const desktop_fullscreen_layout_colors_t colors = {
-        .canvas = AICHAT_COLOR_CANVAS,
-        .surface = AICHAT_COLOR_SURFACE,
-        .ink = AICHAT_COLOR_INK,
-        .ink_muted = AICHAT_COLOR_INK_MUTED,
-    };
     desktop_fullscreen_layout_t layout;
-    if (!desktop_fullscreen_layout_create(view->root, &colors,
-                                        "", "",
+    if (!desktop_fullscreen_layout_create(view->root, AICHAT_COLOR_CANVAS,
                                         state_label(aichat_app_state(app)), &layout)) {
         free(view);
         return NULL;
     }
     /** Display the current chat session state. */
-    desktop_fullscreen_layout_remove_page_title(&layout);
     view->status = layout.status;
     lv_obj_set_style_text_color(view->status, AICHAT_COLOR_INK, 0);
 

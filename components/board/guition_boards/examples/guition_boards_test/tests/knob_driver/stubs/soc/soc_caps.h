@@ -1,0 +1,2 @@
+#pragma once
+#define SOC_RTCIO_INPUT_OUTPUT_SUPPORTED 0

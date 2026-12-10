@@ -7,7 +7,7 @@
 ## 环境要求
 
 - JC1060F570C 开发板、USB 数据线，以及能够访问设备串口的电脑。
-- 支持 ESP32-S31 的 **ESP-IDF 6.2.0 或更新版本**及其工具链。推荐使用 Espressif Installation Manager（EIM）安装 ESP-IDF。组件依赖声明见 `main/idf_component.yml`；ESP-IDF Component Manager 解析依赖时生成 `dependencies.lock`。
+- 支持 ESP32-S31 的 **ESP-IDF 6.1.1**及其工具链。推荐使用 Espressif Installation Manager（EIM）安装 ESP-IDF。组件依赖声明见 `main/idf_component.yml`；ESP-IDF Component Manager 解析依赖时生成 `dependencies.lock`。
 - 如果本地尚无所需组件，ESP-IDF Component Manager 需要联网下载依赖。
 
 ## 编译
@@ -15,25 +15,25 @@
 在工程根目录打开终端，启用通过 EIM 安装的 ESP-IDF 环境。Linux 下使用 Bash 时执行：
 
 ```bash
-source ~/.espressif/tools/activate_idf_master.sh
+source ~/.espressif/tools/activate_idf_v6.1.1.sh
 ```
 
 Linux 下使用 Fish 时执行：
 
 ```fish
-source ~/.espressif/tools/activate_idf_master.fish
+source ~/.espressif/tools/activate_idf_v6.1.1.fish
 ```
 
 环境启用脚本的路径取决于 EIM 安装位置及所选的 ESP-IDF 版本。首次检出工程后，配置并编译：
 
 ```bash
-idf.py --preview set-target esp32s31
+idf.py set-target esp32s31
 idf.py bmgr -b jc1060f570c
 idf.py menuconfig
 idf.py build
 ```
 
-ESP32-S31 在 ESP-IDF master 中属于预览目标，因此选择芯片时需要 `--preview`。工程提供 `sdkconfig.defaults`，ESP-IDF 在配置时生成本地 `sdkconfig`。
+工程提供 `sdkconfig.defaults`，ESP-IDF 在配置时生成本地 `sdkconfig`。
 
 可通过 `idf.py menuconfig` 查看或修改配置。构建会生成 `build/FactoryDemo.bin`，以及引导程序、分区表、语音模型、资源和字体镜像；资源集根据所选板型确定。
 

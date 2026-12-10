@@ -41,6 +41,7 @@ idf_component_register(
         "ui/touch/app_touch_view.c"
         "ui/desktop_wallpaper.c"
         "ui/photo/app_photo_view.c"
+        "ui/photo/media_catalog_loader.c"
         "ui/music/app_music_anim.c"
         "ui/music/app_music_view.c"
         "ui/video/app_video_player_view.c"
@@ -99,6 +100,12 @@ idf_component_register(
     EMBED_TXTFILES "web/settings.html" "web/settings_default.css" "web/settings_tech.css"
 )
 
+# The F550 software renderer and widget layout share the LVGL task.
+if(CONFIG_ESP_BOARD_JC8048F550 AND CONFIG_COMPILER_OPTIMIZATION_DEBUG)
+    idf_component_get_property(lvgl_lib lvgl__lvgl COMPONENT_LIB)
+    target_compile_options(${lvgl_lib} PRIVATE "$<$<COMPILE_LANGUAGE:C>:-O2>")
+endif()
+
 target_add_binary_data(${COMPONENT_LIB} "${TECH_ASSET_DIR}/tech_music_artwork.bin" BINARY ALIGN 4)
 if(CONFIG_FACTORY_DESKTOP_ICONS_EMBEDDED)
     target_add_binary_data(${COMPONENT_LIB} "${TECH_ASSET_DIR}/tech_desktop_icons.bin" BINARY ALIGN 4)
@@ -119,6 +126,57 @@ set(ASSETS_STAGE_COMMANDS
     COMMAND ${CMAKE_COMMAND} -E copy
         "${CMAKE_CURRENT_LIST_DIR}/${TECH_ASSET_DIR}/wallpaper.jpg"
         "${ASSETS_STAGE_DIR}/image/wallpaper-tech.jpg")
+
+# Keep the F550 player's first frame independent of SPIFFS file lookups.
+if(CONFIG_ESP_BOARD_JC8048F550)
+    set(music_controls icon_c icon_vol icon_vol_p icon_prev icon_prev_p icon_play
+                       icon_pause icon_next icon_next_p icon_bt icon_bt_p)
+    set(video_controls play pause prev next volume)
+    foreach(player IN ITEMS music video)
+        set(control_icons "")
+        foreach(icon IN LISTS ${player}_controls)
+            set(png "${ASSETS_SPIFFS_DIR}/icon/${player}/${icon}.png")
+            target_add_binary_data(${COMPONENT_LIB} "${png}" BINARY)
+            set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${png}")
+            file(SIZE "${png}" png_size)
+            string(APPEND control_icons "EMBEDDED_IMAGE(${player}_${icon}, ${icon}_png, ${png_size})\n")
+        endforeach()
+        if(player STREQUAL "music" AND CONFIG_SPIRAM_RODATA)
+            # The gallery also uses this JPEG, so keep its SPIFFS copy.
+            set(backdrop "${ASSETS_SPIFFS_DIR}/image/4.jpg")
+            target_add_binary_data(${COMPONENT_LIB} "${backdrop}" BINARY RENAME_TO music_background_jpg ALIGN 64)
+            set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${backdrop}")
+            file(SIZE "${backdrop}" backdrop_size)
+            string(APPEND control_icons "EMBEDDED_IMAGE(music_background_image, music_background_jpg, ${backdrop_size})\n")
+        endif()
+        configure_file("ui/control_icons.h.in" "${player}_control_icons.h" @ONLY)
+        list(APPEND ASSETS_STAGE_COMMANDS
+            COMMAND ${CMAKE_COMMAND} -E rm -rf "${ASSETS_STAGE_DIR}/icon/${player}")
+    endforeach()
+    if(CONFIG_SPIRAM_RODATA)
+        set(backdrop "${ASSETS_SPIFFS_DIR}/clock/clock_background.jpg")
+        target_add_binary_data(${COMPONENT_LIB} "${backdrop}" BINARY ALIGN 64)
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${backdrop}")
+        file(SIZE "${backdrop}" backdrop_size)
+        set(control_icons "EMBEDDED_IMAGE(clock_background, clock_background_jpg, ${backdrop_size})")
+        configure_file("ui/control_icons.h.in" "clock_background.h" @ONLY)
+        list(APPEND ASSETS_STAGE_COMMANDS
+            COMMAND ${CMAKE_COMMAND} -E rm -f "${ASSETS_STAGE_DIR}/clock/clock_background.jpg")
+
+        # Both JPEGs are also selectable in the gallery under their SPIFFS paths.
+        set(classic_wallpaper "${ASSETS_SPIFFS_DIR}/image/2.jpg")
+        set(tech_wallpaper "${CMAKE_CURRENT_LIST_DIR}/${TECH_ASSET_DIR}/wallpaper.jpg")
+        set(control_icons "")
+        foreach(wallpaper IN ITEMS classic_wallpaper tech_wallpaper)
+            set(jpeg "${${wallpaper}}")
+            target_add_binary_data(${COMPONENT_LIB} "${jpeg}" BINARY RENAME_TO ${wallpaper}_jpg ALIGN 64)
+            set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${jpeg}")
+            file(SIZE "${jpeg}" jpeg_size)
+            string(APPEND control_icons "EMBEDDED_IMAGE(${wallpaper}, ${wallpaper}_jpg, ${jpeg_size})\n")
+        endforeach()
+        configure_file("ui/control_icons.h.in" "desktop_wallpapers.h" @ONLY)
+    endif()
+endif()
 
 if(NOT CONFIG_FACTORY_DESKTOP_ICONS_EMBEDDED)
     list(APPEND ASSETS_STAGE_COMMANDS

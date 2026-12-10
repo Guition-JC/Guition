@@ -1,6 +1,6 @@
 # Peripherals Configuration for JC8048F550 / JC8048F543
 peripherals:
-  # Shared control bus for ES8389. Schematic nets: GPIO0 -> CDATA, GPIO1 -> CCLK.
+  # Shared I2C control bus for ES8389.
   - name: i2c_master
     type: i2c
     role: master
@@ -10,8 +10,8 @@ peripherals:
         sda: 2
         scl: 3
 
-  # ES8389 audio output path. Schematic nets:
-  # I2S_MCLK=GPIO2, I2S_SCLK=GPIO3, I2S_LRCK=GPIO4, I2S_DSDIN=GPIO5.
+  # ES8389 audio output path; pins below use the MCU input/output direction.
+  # MCLK is disabled; output and input share the clock configuration.
   - name: i2s_audio_out
     type: i2s
     role: master
@@ -33,7 +33,7 @@ peripherals:
         dout: 56
         din: 16
 
-  # ES8389 audio input path. Schematic net: I2S_DSOUT=GPIO6.
+  # ES8389 audio input path.
   - name: i2s_audio_in
     type: i2s
     role: master
@@ -43,7 +43,7 @@ peripherals:
       total_slot: 4
       slot_mask: I2S_TDM_SLOT0 | I2S_TDM_SLOT1 | I2S_TDM_SLOT2
 
-  # NS4150 left/right speaker amplifier enable. Schematic net: PA_CTRL=GPIO7.
+  # NS4150 left/right speaker amplifier enable.
   - name: gpio_pa_control
     type: gpio
     role: io
@@ -64,3 +64,12 @@ peripherals:
       channel: 1
       timer_sel: 1
       duty: 0
+
+  - name: gpio_boot
+    type: gpio
+    config:
+      pin: 61
+      mode: GPIO_MODE_INPUT
+      pull_up: true
+      pull_down: false
+      intr_type: GPIO_INTR_DISABLE

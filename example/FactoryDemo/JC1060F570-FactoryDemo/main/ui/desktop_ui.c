@@ -89,6 +89,11 @@ static bool desktop_icons_ready(void)
 }
 
 #define DESKTOP_PAGE_COUNT 2U
+#if CONFIG_ESP_BOARD_JC8048F550 && CONFIG_FACTORY_DESKTOP_ICONS_EMBEDDED
+#define DESKTOP_GRID_COUNT DESKTOP_PAGE_COUNT
+#else
+#define DESKTOP_GRID_COUNT 1U
+#endif
 #define DESKTOP_APPS_PER_PAGE (DESKTOP_COLUMNS * DESKTOP_ROWS)
 
 static const desktop_app_t *s_shortcuts[DESKTOP_PAGE_COUNT * DESKTOP_APPS_PER_PAGE];
@@ -141,7 +146,7 @@ static lv_obj_t *s_desktop;
 static bool s_desktop_hidden;
 static uint16_t s_screen_width;
 static uint16_t s_screen_height;
-static lv_obj_t *s_grid;
+static lv_obj_t *s_grids[DESKTOP_GRID_COUNT];
 static lv_obj_t *s_page_dots[DESKTOP_PAGE_COUNT];
 static lv_obj_t *s_clock_label;
 static lv_obj_t *s_wifi_icon;
@@ -288,14 +293,16 @@ static void refresh_status_bar(void);
  */
 static void desktop_reveal_cb(lv_timer_t *timer)
 {
+    if (s_defer_text) {
+        return;
+    }
 #if CONFIG_FACTORY_DESKTOP_ICONS_EMBEDDED
-
     if (desktop_boot_video_is_playing()) {
         return;
     }
     deferred_tiles_flush();
 #endif
-    if (desktop_boot_video_covers_desktop() || s_defer_text) {
+    if (desktop_boot_video_covers_desktop()) {
         return;
     }
     lv_timer_delete(timer);
@@ -345,13 +352,15 @@ static desktop_language_t s_pending_language;
 static bool s_language_switch_pending;
 static bool s_font_reload_pending;
 static desktop_theme_t s_pending_theme;
+static desktop_theme_t s_desktop_theme;
 static bool s_theme_switch_pending;
+static uint32_t s_theme_switch_started;
 /** @brief Keep font-notice state across desktop rebuilds. */
 static bool s_font_notice_shown;
 /** @brief Font preference to apply after the active app has closed. */
 static char s_pending_font[DESKTOP_FONT_NAME_MAX];
 static uint8_t s_current_page;
-static void render_page(uint8_t page);
+static void populate_desktop_grids(void);
 static void close_full_cb(lv_event_t *event);
 static void sleep_enter(void);
 static void full_exit_strip_cb(lv_event_t *event);
@@ -371,8 +380,10 @@ static void rebind_desktop_fonts(void)
     if (s_clock_label != NULL) {
         lv_obj_set_style_text_font(s_clock_label, desktop_font_get_artist(), 0);
     }
-    if (s_grid != NULL) {
-        render_page(s_current_page);
+    if (s_grids[0] != NULL) {
+        deferred_text_drop();
+        deferred_tiles_drop();
+        populate_desktop_grids();
     }
 }
 
@@ -441,11 +452,11 @@ static lv_obj_t *make_card(lv_obj_t *parent, int x, int y, int w, int h)
 /**
  * @brief Centre white captions below icons; double-strike only built-in bitmap fonts.
  * @param tile Tile that owns the caption.
- * @param icon Icon above the caption.
+ * @param top Caption position below the centred icon.
  * @param text Caption text.
  * @param tile_width Tile width in pixels.
  */
-static void make_icon_caption(lv_obj_t *tile, lv_obj_t *icon, const char *text, int tile_width)
+static void make_icon_caption(lv_obj_t *tile, int32_t top, const char *text, int tile_width)
 {
     const lv_font_t *font = desktop_font_get_artist();
     lv_obj_t *caption = make_label(tile, text, C_DESKTOP_LABEL_TEXT, 0, 0);
@@ -453,7 +464,7 @@ static void make_icon_caption(lv_obj_t *tile, lv_obj_t *icon, const char *text, 
     lv_obj_set_width(caption, tile_width);
     lv_obj_set_style_text_align(caption, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_clear_flag(caption, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_align_to(caption, icon, LV_ALIGN_OUT_BOTTOM_MID, 0, 8);
+    lv_obj_align(caption, LV_ALIGN_TOP_MID, 0, top);
 
     if (desktop_font_using_sd_font()) {
         return;
@@ -464,7 +475,7 @@ static void make_icon_caption(lv_obj_t *tile, lv_obj_t *icon, const char *text, 
     lv_obj_set_width(weight, tile_width);
     lv_obj_set_style_text_align(weight, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_clear_flag(weight, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_align_to(weight, caption, LV_ALIGN_TOP_LEFT, 1, 0);
+    lv_obj_align(weight, LV_ALIGN_TOP_MID, 1, top);
 }
 
 static void toast_hide_cb(lv_timer_t *timer)
@@ -473,6 +484,16 @@ static void toast_hide_cb(lv_timer_t *timer)
         lv_obj_add_flag(s_toast, LV_OBJ_FLAG_HIDDEN);
     }
     lv_timer_pause(timer);
+}
+
+static void style_toast(void)
+{
+    style_plain(s_toast, C_STATUS, DESKTOP_THEME_VALUE(12, 4));
+    desktop_theme_outline(s_toast, C_BORDER);
+    lv_obj_set_style_text_color(s_toast, C_STATUS_TEXT, 0);
+    lv_obj_set_style_pad_hor(s_toast, 16, 0);
+    lv_obj_set_style_pad_ver(s_toast, 12, 0);
+    lv_obj_align(s_toast, LV_ALIGN_BOTTOM_RIGHT, -20, -20);
 }
 
 static void show_toast(const char *message)
@@ -905,7 +926,8 @@ static void build_full_screen(const desktop_app_t *app)
  */
 static lv_obj_t *show_app_launch_screen(const desktop_app_t *app)
 {
-    lv_obj_t *launch = lv_obj_create(lv_display_get_layer_top(lv_obj_get_display(s_root)));
+    /* On the active screen, LVGL's cover check skips the wallpaper and tiles underneath. */
+    lv_obj_t *launch = lv_obj_create(s_root);
     style_plain(launch, C_CANVAS, 0);
     lv_obj_set_size(launch, s_screen_width, s_screen_height);
     lv_obj_set_pos(launch, 0, 0);
@@ -962,28 +984,31 @@ static void open_full_screen(const desktop_app_t *app)
     }
 
     s_app_launching = true;
-    /** Discard queued text before rebuilding its fullscreen parent. */
     deferred_text_drop();
-    deferred_tiles_drop();
     const uint32_t started = lv_tick_get();
     lv_obj_t *launch = show_app_launch_screen(app);
     const uint32_t feedback_ms = lv_tick_elaps(started);
+    const uint32_t build_started = lv_tick_get();
     build_full_screen(app);
-    /** Remove the launch overlay after every builder result. */
+    const uint32_t build_ms = lv_tick_elaps(build_started);
     lv_obj_delete(launch);
     if (lv_indev_active() != NULL) {
         lv_indev_wait_release(lv_indev_active());
     }
+    const uint32_t render_started = lv_tick_get();
     lv_refr_now(lv_obj_get_display(s_root));
+    const uint32_t render_ms = lv_tick_elaps(render_started);
     s_app_launching = false;
-    ESP_LOGI("desktop_ui", "app-launch app=%s feedback_ms=%" PRIu32 " total_ms=%" PRIu32,
-             app->key, feedback_ms, lv_tick_elaps(started));
+    const uint32_t total_ms = lv_tick_elaps(started);
+    ESP_LOGI("desktop_ui", "app-launch app=%s feedback_ms=%" PRIu32 " total_ms=%" PRIu32
+             " build_ms=%" PRIu32 " render_ms=%" PRIu32,
+             app->key, feedback_ms, total_ms, build_ms, render_ms);
 }
 
 static void reset_ui_object_pointers(void)
 {
     s_root = NULL;
-    s_grid = NULL;
+    memset(s_grids, 0, sizeof(s_grids));
     for (size_t i = 0; i < sizeof(s_page_dots) / sizeof(s_page_dots[0]); ++i) {
         s_page_dots[i] = NULL;
     }
@@ -1046,7 +1071,9 @@ static void complete_desktop_transition(lv_timer_t *timer)
     const bool font_applied = reload_font &&
                               desktop_font_select_sd(s_pending_font) == ESP_OK;
     const esp_err_t theme_result = select_theme ? desktop_theme_select(s_pending_theme) : ESP_OK;
-    if (language_changed || reload_font || rebuild || (select_theme && theme_result == ESP_OK)) {
+    /* A resumed app covers the desktop. Rebuild its background once it becomes visible. */
+    const bool reveal_changed_theme = open == NULL && s_desktop_theme != desktop_theme_get();
+    if (language_changed || reload_font || rebuild || reveal_changed_theme) {
         desktop_ui_create();
     }
 
@@ -1071,6 +1098,11 @@ static void complete_desktop_transition(lv_timer_t *timer)
         open_full_screen(open);
     }
     if (select_theme && theme_result == ESP_OK) {
+        if (s_active_app != NULL && s_active_app == open) {
+            ESP_LOGI("desktop_ui", "theme-switch app=%s total_ms=%" PRIu32,
+                     open->key, lv_tick_elaps(s_theme_switch_started));
+        }
+        style_toast();
         char message[96];
         snprintf(message, sizeof(message), L(DESKTOP_TEXT_SETTINGS_THEME_SWITCHED),
                  L(DESKTOP_THEME_TECH ? DESKTOP_TEXT_SETTINGS_THEME_TECH
@@ -1138,6 +1170,7 @@ static bool settings_theme_cb(desktop_theme_t theme)
         return false;
     }
     s_pending_theme = theme;
+    s_theme_switch_started = lv_tick_get();
     s_theme_switch_pending = true;
     s_open_after_close = s_active_app;
     return true;
@@ -1169,6 +1202,7 @@ typedef struct {
     const desktop_app_t *app;
     const char *caption;
     int32_t tile_width;
+    int32_t tile_height;
     int32_t icon_size;
     bool use_image_icons;
 } deferred_tile_t;
@@ -1184,18 +1218,21 @@ static bool s_defer_tiles;
  * @param app Application entry.
  * @param caption_text Text displayed under the icon.
  * @param tile_width Width of the tile in pixels.
+ * @param tile_height Height of the tile in pixels.
  * @param icon_size Icon size in pixels.
  * @param use_image_icons Whether to use image icons.
  */
 static void build_tile_content(lv_obj_t *tile, const desktop_app_t *app,
-                               const char *caption_text, int32_t tile_width, int32_t icon_size,
-                               bool use_image_icons)
+                               const char *caption_text, int32_t tile_width, int32_t tile_height,
+                               int32_t icon_size, bool use_image_icons)
 {
     lv_obj_t *icon = NULL;
+    int32_t icon_height = icon_size;
     const void *source = app_icon_source(app);
     if (use_image_icons && source != NULL) {
         icon = lv_image_create(tile);
         lv_image_set_src(icon, source);
+        icon_height = lv_image_get_src_height(icon);
     } else {
         icon = lv_obj_create(tile);
         style_plain(icon, lv_color_hex(app->color_hex), 20);
@@ -1211,9 +1248,9 @@ static void build_tile_content(lv_obj_t *tile, const desktop_app_t *app,
     /** Use icon opacity for press feedback. */
     lv_obj_set_style_opa(icon, LV_OPA_70, LV_STATE_PRESSED);
     /** Centre the icon and caption as one group. */
-    lv_obj_align(icon, LV_ALIGN_CENTER, 0, -14);
-
-    make_icon_caption(tile, icon, caption_text, tile_width);
+    const int32_t icon_top = tile_height / 2 - icon_height / 2 - 14;
+    lv_obj_align(icon, LV_ALIGN_TOP_MID, 0, icon_top);
+    make_icon_caption(tile, icon_top + icon_height + 8, caption_text, tile_width);
 }
 
 static void deferred_tiles_drop(void)
@@ -1227,23 +1264,17 @@ static void deferred_tiles_drop(void)
 
 static void deferred_tiles_apply(lv_timer_t *timer)
 {
-    /** Delay tile content while boot video covers the desktop. */
-    if (desktop_boot_video_is_playing()) {
+    if (desktop_boot_video_is_playing() || s_active_app != NULL) {
         return;
     }
     size_t applied = 0U;
-#if CONFIG_FACTORY_DESKTOP_ICONS_EMBEDDED
-    const size_t limit = DEFERRED_TILE_MAX;
-#else
-    const size_t limit = DEFERRED_TILE_PER_TICK;
-#endif
-    while (s_deferred_tile_count > 0U && applied < limit) {
+    while (s_deferred_tile_count > 0U && applied < DEFERRED_TILE_PER_TICK) {
         const deferred_tile_t entry = s_deferred_tiles[0];
         --s_deferred_tile_count;
         memmove(&s_deferred_tiles[0], &s_deferred_tiles[1],
                 s_deferred_tile_count * sizeof(s_deferred_tiles[0]));
         build_tile_content(entry.tile, entry.app, entry.caption, entry.tile_width,
-                           entry.icon_size, entry.use_image_icons);
+                           entry.tile_height, entry.icon_size, entry.use_image_icons);
         ++applied;
     }
     if (s_deferred_tile_count == 0U) {
@@ -1265,7 +1296,7 @@ static void deferred_tiles_flush(void)
         memmove(&s_deferred_tiles[0], &s_deferred_tiles[1],
                 s_deferred_tile_count * sizeof(s_deferred_tiles[0]));
         build_tile_content(entry.tile, entry.app, entry.caption, entry.tile_width,
-                           entry.icon_size, entry.use_image_icons);
+                           entry.tile_height, entry.icon_size, entry.use_image_icons);
     }
     if (s_deferred_tile_timer != NULL) {
         lv_timer_delete(s_deferred_tile_timer);
@@ -1274,13 +1305,8 @@ static void deferred_tiles_flush(void)
 }
 #endif
 
-static void render_page(uint8_t page)
+static void populate_grid(lv_obj_t *grid, uint8_t page)
 {
-    /** Discard queued captions before rebuilding a desktop page. */
-    if (!s_defer_text) {
-        deferred_text_drop();
-        deferred_tiles_drop();
-    }
     const bool use_image_icons = desktop_icons_ready();
     const int grid_width = s_screen_width > (2U * DESKTOP_MARGIN_X)
                                ? s_screen_width - 2U * DESKTOP_MARGIN_X
@@ -1294,14 +1320,13 @@ static void render_page(uint8_t page)
                               ? (tile_width - 16 < 82 ? tile_width - 16 : 82)
                               : 1;
 
-    s_current_page = page;
-    lv_obj_clean(s_grid);
+    lv_obj_clean(grid);
     const size_t start = page * DESKTOP_APPS_PER_PAGE;
     for (size_t i = 0; i < DESKTOP_APPS_PER_PAGE && start + i < s_shortcut_count; ++i) {
         const desktop_app_t *app = s_shortcuts[start + i];
         const int row = i / DESKTOP_COLUMNS;
         const int col = i % DESKTOP_COLUMNS;
-        lv_obj_t *tile = lv_button_create(s_grid);
+        lv_obj_t *tile = lv_button_create(grid);
         style_plain(tile, C_CANVAS, 18);
         /** Keep tiles transparent over the wallpaper. */
         lv_obj_set_style_bg_opa(tile, LV_OPA_TRANSP, 0);
@@ -1318,19 +1343,50 @@ static void render_page(uint8_t page)
             entry->app = app;
             entry->caption = caption;
             entry->tile_width = tile_width;
+            entry->tile_height = tile_height;
             entry->icon_size = icon_size;
             entry->use_image_icons = use_image_icons;
         } else {
-            build_tile_content(tile, app, caption, tile_width, icon_size, use_image_icons);
+            build_tile_content(tile, app, caption, tile_width, tile_height, icon_size, use_image_icons);
             /** Yield the display lock between tile builds during boot playback. */
             desktop_boot_video_yield();
         }
     }
+}
 
+static void populate_desktop_grids(void)
+{
+    for (size_t i = 0; i < DESKTOP_GRID_COUNT; ++i) {
+        populate_grid(s_grids[i], DESKTOP_GRID_COUNT == 1 ? s_current_page : i);
+    }
+}
+
+static void update_page_dots(uint8_t page)
+{
     for (size_t i = 0; i < sizeof(s_page_dots) / sizeof(s_page_dots[0]); i++) {
         lv_obj_set_style_bg_color(s_page_dots[i], i == page ? C_ACCENT : C_PAGE_INACTIVE, 0);
         lv_obj_set_width(s_page_dots[i], i == page ? 28 : 12);
     }
+}
+
+static void select_desktop_page(uint8_t page)
+{
+    if (page == s_current_page) {
+        return;
+    }
+#if DESKTOP_GRID_COUNT > 1
+    lv_obj_set_hidden(s_grids[s_current_page], true);
+    lv_obj_set_hidden(s_grids[page], false);
+#else
+    deferred_text_drop();
+    deferred_tiles_drop();
+    populate_grid(s_grids[0], page);
+#endif
+    s_current_page = page;
+    update_page_dots(page);
+    char message[48];
+    snprintf(message, sizeof(message), L(DESKTOP_TEXT_PAGE_SHOWN), page + 1);
+    show_toast(message);
 }
 
 static void gesture_cb(lv_event_t *event)
@@ -1341,7 +1397,8 @@ static void gesture_cb(lv_event_t *event)
         return;
     }
 
-    lv_dir_t direction = lv_indev_get_gesture_dir(lv_indev_active());
+    lv_indev_t *indev = lv_indev_active();
+    lv_dir_t direction = lv_indev_get_gesture_dir(indev);
     uint8_t page = s_current_page;
     if (direction == LV_DIR_LEFT && page + 1U < DESKTOP_PAGE_COUNT) {
         page++;
@@ -1351,19 +1408,15 @@ static void gesture_cb(lv_event_t *event)
         return;
     }
 
-    render_page(page);
-    char message[48];
-    snprintf(message, sizeof(message), L(DESKTOP_TEXT_PAGE_SHOWN), page + 1);
-    show_toast(message);
+    /* A swipe can start on a launch icon that survives the page switch. */
+    lv_indev_wait_release(indev);
+    select_desktop_page(page);
 }
 
 static void page_cb(lv_event_t *event)
 {
     uint8_t page = (uint8_t)(uintptr_t)lv_event_get_user_data(event);
-    render_page(page);
-    char message[48];
-    snprintf(message, sizeof(message), L(DESKTOP_TEXT_PAGE_SHOWN), page + 1);
-    show_toast(message);
+    select_desktop_page(page);
 }
 
 static void create_modal(void)
@@ -1745,7 +1798,16 @@ void desktop_ui_create(void)
     deferred_text_drop();
     deferred_tiles_drop();
     s_defer_text = desktop_boot_video_is_playing();
-    s_defer_tiles = s_defer_text;
+    const desktop_theme_t theme = desktop_theme_get();
+    s_defer_tiles = s_defer_text || (s_root != NULL && s_desktop_theme != theme);
+    if (s_defer_tiles) {
+        s_deferred_tile_timer = lv_timer_create(deferred_tiles_apply, DEFERRED_TILE_TICK_MS, NULL);
+        s_defer_tiles = s_deferred_tile_timer != NULL;
+        if (s_defer_tiles) {
+            lv_timer_pause(s_deferred_tile_timer);
+        }
+    }
+    s_desktop_theme = theme;
     s_build_mark = esp_timer_get_time();
 
     build_phase("start");
@@ -1840,23 +1902,27 @@ void desktop_ui_create(void)
     refresh_status_bar();
     build_phase("system_bar");
 
-    s_grid = lv_obj_create(s_root);
-    style_plain(s_grid, C_CANVAS, 0);
-    /** Place wallpaper beneath the transparent desktop grid. */
-    lv_obj_set_style_bg_opa(s_grid, LV_OPA_TRANSP, 0);
-    /** Bubble grid and tile gestures to the desktop handler. */
-    lv_obj_add_flag(s_grid, LV_OBJ_FLAG_GESTURE_BUBBLE);
-    /** Leave non-icon areas unclickable while the screen receives swipe input. */
-    lv_obj_clear_flag(s_grid, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_set_pos(s_grid, DESKTOP_MARGIN_X, DESKTOP_TOP);
-    lv_obj_set_size(s_grid,
-                    s_screen_width > (2U * DESKTOP_MARGIN_X)
-                        ? s_screen_width - 2U * DESKTOP_MARGIN_X
-                        : 1,
-                    s_screen_height > (DESKTOP_TOP + DESKTOP_BOTTOM)
-                        ? s_screen_height - DESKTOP_TOP - DESKTOP_BOTTOM
-                        : 1);
-    lv_obj_clear_flag(s_grid, LV_OBJ_FLAG_SCROLLABLE);
+    for (size_t i = 0; i < DESKTOP_GRID_COUNT; ++i) {
+        lv_obj_t *grid = lv_obj_create(s_root);
+        style_plain(grid, C_CANVAS, 0);
+        /** Place wallpaper beneath the transparent desktop grid. */
+        lv_obj_set_style_bg_opa(grid, LV_OPA_TRANSP, 0);
+        /** Bubble grid and tile gestures to the desktop handler. */
+        lv_obj_add_flag(grid, LV_OBJ_FLAG_GESTURE_BUBBLE);
+        /** Leave non-icon areas unclickable while the screen receives swipe input. */
+        lv_obj_clear_flag(grid, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_set_pos(grid, DESKTOP_MARGIN_X, DESKTOP_TOP);
+        lv_obj_set_size(grid,
+                        s_screen_width > (2U * DESKTOP_MARGIN_X)
+                            ? s_screen_width - 2U * DESKTOP_MARGIN_X
+                            : 1,
+                        s_screen_height > (DESKTOP_TOP + DESKTOP_BOTTOM)
+                            ? s_screen_height - DESKTOP_TOP - DESKTOP_BOTTOM
+                            : 1);
+        lv_obj_clear_flag(grid, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_set_hidden(grid, DESKTOP_GRID_COUNT > 1 && i != page);
+        s_grids[i] = grid;
+    }
 
     for (size_t i = 0; i < DESKTOP_PAGE_COUNT; i++) {
         s_page_dots[i] = lv_button_create(s_root);
@@ -1874,22 +1940,20 @@ void desktop_ui_create(void)
 
     create_modal();
     create_full_screen();
+    lv_obj_remove_event_cb(s_root, gesture_cb);
     lv_obj_add_event_cb(s_root, gesture_cb, LV_EVENT_GESTURE, NULL);
     /** Handle page swipes that reach the screen directly. */
+    lv_obj_remove_event_cb(lv_screen_active(), gesture_cb);
     lv_obj_add_event_cb(lv_screen_active(), gesture_cb, LV_EVENT_GESTURE, NULL);
     build_phase("shell");
 
     s_toast = lv_label_create(s_root);
-    style_plain(s_toast, C_STATUS, DESKTOP_THEME_VALUE(12, 4));
-    desktop_theme_outline(s_toast, C_BORDER);
+    style_toast();
     lv_label_set_text(s_toast, "");
-    lv_obj_set_style_text_color(s_toast, C_STATUS_TEXT, 0);
-    lv_obj_set_style_pad_hor(s_toast, 16, 0);
-    lv_obj_set_style_pad_ver(s_toast, 12, 0);
-    lv_obj_align(s_toast, LV_ALIGN_BOTTOM_RIGHT, -20, -20);
     lv_obj_add_flag(s_toast, LV_OBJ_FLAG_HIDDEN);
 
-    render_page(page);
+    populate_desktop_grids();
+    update_page_dots(page);
     build_phase("tiles");
     s_clock_timer = lv_timer_create(clock_cb, 1000, NULL);
     s_wifi_timer = lv_timer_create(wifi_indicator_timer_cb, WIFI_INDICATOR_REFRESH_PERIOD_MS, NULL);
@@ -1912,8 +1976,8 @@ void desktop_ui_create(void)
     if (s_deferred_count > 0U && s_deferred_timer == NULL) {
         s_deferred_timer = lv_timer_create(deferred_text_apply, DEFERRED_TEXT_TICK_MS, NULL);
     }
-    if (s_deferred_tile_count > 0U && s_deferred_tile_timer == NULL) {
-        s_deferred_tile_timer = lv_timer_create(deferred_tiles_apply, DEFERRED_TILE_TICK_MS, NULL);
+    if (s_deferred_tile_timer != NULL) {
+        lv_timer_resume(s_deferred_tile_timer);
     }
     /** Apply text immediately for objects created after this desktop build. */
     s_defer_text = false;

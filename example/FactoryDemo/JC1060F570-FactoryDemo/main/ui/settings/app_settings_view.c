@@ -3,6 +3,7 @@
  */
 #include "app_settings_view.h"
 
+#include <inttypes.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -15,13 +16,14 @@
 #include "desktop_theme.h"
 #include "display.h"
 #include "esp_attr.h"
+#include "esp_log.h"
 #include "esp_netif_ip_addr.h"
 #include "ethernet_service.h"
 #include "music_player_service.h"
 #include "desktop_font.h"
 #include "desktop_fullscreen_layout.h"
 #include "power_idle.h"
-#include "photo_source.h"
+#include "media_catalog_loader.h"
 #include "standby_prefs.h"
 #include "sleep_timeout.h"
 #include "video_player_service.h"
@@ -132,6 +134,12 @@ static lv_obj_t *s_standby_overlay;
 static lv_obj_t *s_standby_list;
 static lv_obj_t *s_standby_confirm;
 static lv_obj_t *s_settings_parent;
+static lv_obj_t *s_header;
+static lv_obj_t *s_page_title;
+static lv_obj_t *s_content;
+static lv_obj_t *s_category_menu;
+static lv_obj_t *s_page_column;
+static lv_obj_t *s_back_button;
 static standby_mode_t s_standby_pending_mode;
 static bool s_standby_photo_selected[STANDBY_MAX_PHOTOS];
 static size_t s_standby_video_selected;
@@ -139,6 +147,9 @@ EXT_RAM_BSS_ATTR static standby_prefs_t s_standby_draft;
 EXT_RAM_BSS_ATTR static photo_catalog_t s_standby_photo_catalog;
 EXT_RAM_BSS_ATTR static video_player_catalog_entry_t s_standby_videos[VIDEO_PLAYER_MAX_ENTRIES];
 static size_t s_standby_video_count;
+static lv_timer_t *s_standby_header_timer;
+static size_t s_standby_checked;
+static size_t s_standby_displayable;
 static lv_obj_t *s_time_source_options;
 static lv_obj_t *s_font_overlay;
 static lv_obj_t *s_font_list;
@@ -179,12 +190,48 @@ static void settings_percent_label_set(lv_obj_t *label, int32_t value)
     lv_label_set_text(label, text);
 }
 
+typedef struct {
+    lv_style_t card;
+    lv_style_t button;
+    lv_style_t selected;
+    lv_style_t pressed;
+    bool initialized;
+} settings_styles_t;
+
+static settings_styles_t s_themes[2];
+static settings_styles_t *s_styles;
+
+static void settings_init_styles(void)
+{
+    s_styles = &s_themes[DESKTOP_THEME_TECH ? 1 : 0];
+    if (s_styles->initialized) return;
+    lv_style_init(&s_styles->card);
+    lv_style_set_bg_color(&s_styles->card, C_SURFACE);
+    lv_style_set_bg_opa(&s_styles->card, LV_OPA_COVER);
+    lv_style_set_radius(&s_styles->card, SETTINGS_CARD_RADIUS);
+    if (DESKTOP_THEME_TECH) {
+        lv_style_set_outline_color(&s_styles->card, C_DIVIDER);
+        lv_style_set_outline_width(&s_styles->card, 1);
+        lv_style_set_outline_pad(&s_styles->card, -1);
+    }
+    lv_style_init(&s_styles->button);
+    lv_style_set_bg_color(&s_styles->button, C_MUTED);
+    lv_style_set_bg_opa(&s_styles->button, LV_OPA_COVER);
+    lv_style_set_border_width(&s_styles->button, 1);
+    lv_style_set_border_color(&s_styles->button, C_DIVIDER);
+    lv_style_set_radius(&s_styles->button, DESKTOP_THEME_VALUE(12, SETTINGS_CARD_RADIUS));
+    lv_style_init(&s_styles->selected);
+    lv_style_set_bg_color(&s_styles->selected, C_ACCENT_SOFT);
+    lv_style_set_border_width(&s_styles->selected, 2);
+    lv_style_set_border_color(&s_styles->selected, C_ACCENT);
+    lv_style_init(&s_styles->pressed);
+    lv_style_set_bg_color(&s_styles->pressed, C_ACCENT_SOFT);
+    s_styles->initialized = true;
+}
+
 static void settings_style_card(lv_obj_t *card)
 {
-    lv_obj_set_style_bg_color(card, C_SURFACE, 0);
-    lv_obj_set_style_bg_opa(card, LV_OPA_COVER, 0);
-    lv_obj_set_style_radius(card, SETTINGS_CARD_RADIUS, 0);
-    desktop_theme_outline(card, C_DIVIDER);
+    lv_obj_add_style(card, &s_styles->card, 0);
 }
 
 static lv_obj_t *settings_overlay_create(lv_obj_t *parent, lv_opa_t opacity)
@@ -270,14 +317,9 @@ static lv_obj_t *settings_button(lv_obj_t *parent, const char *text, bool select
 {
     lv_obj_t *button = lv_button_create(parent);
     lv_obj_remove_style_all(button);
-    lv_obj_set_style_bg_color(button, selected ? C_ACCENT_SOFT : C_MUTED, 0);
-    lv_obj_set_style_bg_opa(button, LV_OPA_COVER, 0);
-    lv_obj_set_style_border_width(button, selected ? 2 : 1, 0);
-    lv_obj_set_style_border_color(button, selected ? C_ACCENT : C_DIVIDER, 0);
-    lv_obj_set_style_border_opa(button, LV_OPA_COVER, 0);
-    lv_obj_set_style_radius(button, DESKTOP_THEME_VALUE(12, SETTINGS_CARD_RADIUS), 0);
-    lv_obj_set_style_pad_all(button, 0, 0);
-    lv_obj_set_style_bg_color(button, C_ACCENT_SOFT, LV_STATE_PRESSED);
+    lv_obj_add_style(button, &s_styles->button, 0);
+    if (selected) lv_obj_add_style(button, &s_styles->selected, 0);
+    lv_obj_add_style(button, &s_styles->pressed, LV_STATE_PRESSED);
     lv_obj_t *label = lv_label_create(button);
     lv_label_set_text(label, text);
     lv_obj_set_style_text_color(label, C_INK, 0);
@@ -425,17 +467,41 @@ static void language_button_cb(lv_event_t *event)
     }
 }
 
-static void settings_sleep_options_build(lv_obj_t *container);
+static lv_obj_t *settings_choice_row(lv_obj_t *parent, const char *const *map, lv_event_cb_t clicked)
+{
+    lv_obj_t *choices = lv_buttonmatrix_create(parent);
+    lv_obj_remove_style_all(choices);
+    lv_obj_set_size(choices, LV_PCT(100), SETTINGS_BUTTON_HEIGHT);
+    lv_obj_align(choices, LV_ALIGN_BOTTOM_MID, 0, 0);
+    lv_obj_set_style_pad_column(choices, SETTINGS_SLEEP_OPTION_GAP, 0);
+    lv_obj_add_style(choices, &s_styles->button, LV_PART_ITEMS);
+    lv_obj_add_style(choices, &s_styles->selected, LV_PART_ITEMS | LV_STATE_CHECKED);
+    lv_obj_add_style(choices, &s_styles->pressed, LV_PART_ITEMS | LV_STATE_PRESSED);
+    lv_obj_set_style_text_color(choices, C_INK, LV_PART_ITEMS);
+    lv_buttonmatrix_set_map(choices, map);
+    lv_buttonmatrix_set_button_ctrl_all(choices, LV_BUTTONMATRIX_CTRL_CLICK_TRIG |
+                                                 LV_BUTTONMATRIX_CTRL_NO_REPEAT);
+    lv_obj_add_event_cb(choices, clicked, LV_EVENT_CLICKED, NULL);
+    return choices;
+}
+
+static void settings_check_choice(lv_obj_t *choices, size_t index, bool checked)
+{
+    if (checked) lv_buttonmatrix_set_button_ctrl(choices, index, LV_BUTTONMATRIX_CTRL_CHECKED);
+    else lv_buttonmatrix_clear_button_ctrl(choices, index, LV_BUTTONMATRIX_CTRL_CHECKED);
+}
+
+static void settings_sleep_options_refresh(void);
 
 static void settings_sleep_option_cb(lv_event_t *event)
 {
-    const size_t index = (size_t)(uintptr_t)lv_event_get_user_data(event);
+    const size_t index = lv_buttonmatrix_get_selected_button(lv_event_get_target_obj(event));
     if (index >= SETTINGS_SLEEP_OPTION_COUNT) {
         return;
     }
     const esp_err_t stored = sleep_timeout_set(s_sleep_seconds[index]);
 
-    settings_sleep_options_build(s_sleep_options);
+    settings_sleep_options_refresh();
     if (stored != ESP_OK) {
         settings_toast(L(DESKTOP_TEXT_SETTINGS_APPLY_FAILED));
         return;
@@ -446,39 +512,23 @@ static void settings_sleep_option_cb(lv_event_t *event)
     settings_toast(message);
 }
 
-static void settings_sleep_options_build(lv_obj_t *container)
+static void settings_sleep_options_refresh(void)
 {
-    if (container == NULL) {
-        return;
-    }
-    lv_obj_clean(container);
+    if (s_sleep_options == NULL) return;
     const uint32_t current = sleep_timeout_get();
     for (size_t i = 0; i < SETTINGS_SLEEP_OPTION_COUNT; ++i) {
-        lv_obj_t *button = settings_button(container, L(s_sleep_label_keys[i]),
-                                          s_sleep_seconds[i] == current);
-
-        lv_obj_set_flex_grow(button, 1);
-        lv_obj_set_height(button, SETTINGS_BUTTON_HEIGHT);
-        lv_obj_add_event_cb(button, settings_sleep_option_cb, LV_EVENT_CLICKED,
-                            (void *)(uintptr_t)i);
+        settings_check_choice(s_sleep_options, i, s_sleep_seconds[i] == current);
     }
 }
 
 static void build_sleep_row(lv_obj_t *parent)
 {
+    static const char *labels[SETTINGS_SLEEP_OPTION_COUNT + 1];
+    for (size_t i = 0; i < SETTINGS_SLEEP_OPTION_COUNT; ++i) labels[i] = L(s_sleep_label_keys[i]);
+    labels[SETTINGS_SLEEP_OPTION_COUNT] = "";
     lv_obj_t *row = settings_row(parent, L(DESKTOP_TEXT_SETTINGS_SLEEP));
-    s_sleep_options = lv_obj_create(row);
-    lv_obj_remove_style_all(s_sleep_options);
-    lv_obj_set_style_bg_opa(s_sleep_options, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_pad_all(s_sleep_options, 0, 0);
-    lv_obj_set_style_pad_column(s_sleep_options, SETTINGS_SLEEP_OPTION_GAP, 0);
-    lv_obj_set_size(s_sleep_options, LV_PCT(100), SETTINGS_BUTTON_HEIGHT);
-    lv_obj_align(s_sleep_options, LV_ALIGN_BOTTOM_MID, 0, 0);
-    lv_obj_set_flex_flow(s_sleep_options, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(s_sleep_options, LV_FLEX_ALIGN_SPACE_BETWEEN,
-                          LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_clear_flag(s_sleep_options, LV_OBJ_FLAG_SCROLLABLE);
-    settings_sleep_options_build(s_sleep_options);
+    s_sleep_options = settings_choice_row(row, labels, settings_sleep_option_cb);
+    settings_sleep_options_refresh();
 }
 
 static const desktop_text_key_t s_standby_mode_labels[] = {
@@ -491,39 +541,33 @@ static const uint16_t s_standby_intervals[] = {3U, 5U, 10U, 30U};
 static void settings_standby_mode_cb(lv_event_t *event);
 static void settings_standby_interval_cb(lv_event_t *event);
 
-static void settings_standby_options_build(void)
+static void settings_standby_options_refresh(void)
 {
     if (s_standby_options == NULL) return;
-    lv_obj_clean(s_standby_options);
-    for (size_t i = 0U; i < sizeof(s_standby_mode_labels) / sizeof(s_standby_mode_labels[0]); ++i) {
-        lv_obj_t *button = settings_button(s_standby_options, L(s_standby_mode_labels[i]),
-                                           standby_prefs_get()->mode == (standby_mode_t)i);
-        lv_obj_set_flex_grow(button, 1);
-        lv_obj_set_height(button, SETTINGS_BUTTON_HEIGHT);
-        lv_obj_add_event_cb(button, settings_standby_mode_cb, LV_EVENT_CLICKED,
-                            (void *)(uintptr_t)i);
+    const standby_mode_t mode = standby_prefs_get()->mode;
+    for (size_t i = 0; i < sizeof(s_standby_mode_labels) / sizeof(s_standby_mode_labels[0]); ++i) {
+        settings_check_choice(s_standby_options, i, mode == (standby_mode_t)i);
     }
 }
 
-static void settings_standby_interval_build(void)
+static void settings_standby_interval_refresh(void)
 {
     if (s_standby_interval_options == NULL) return;
-    lv_obj_clean(s_standby_interval_options);
-    for (size_t i = 0U; i < 4U; ++i) {
-        char label[12];
-        snprintf(label, sizeof(label), L(DESKTOP_TEXT_SETTINGS_STANDBY_INTERVAL_VALUE),
-                 (unsigned)s_standby_intervals[i]);
-        lv_obj_t *button = settings_button(s_standby_interval_options, label,
-            standby_prefs_get()->photo_interval_seconds == s_standby_intervals[i]);
-        lv_obj_set_flex_grow(button, 1);
-        lv_obj_set_height(button, SETTINGS_BUTTON_HEIGHT);
-        lv_obj_add_event_cb(button, settings_standby_interval_cb, LV_EVENT_CLICKED,
-                            (void *)(uintptr_t)i);
+    const uint16_t seconds = standby_prefs_get()->photo_interval_seconds;
+    for (size_t i = 0; i < sizeof(s_standby_intervals) / sizeof(s_standby_intervals[0]); ++i) {
+        settings_check_choice(s_standby_interval_options, i, seconds == s_standby_intervals[i]);
     }
 }
+
+static void settings_standby_catalog_ready(const media_catalog_result_t *result);
 
 static void settings_standby_close(void)
 {
+    media_catalog_cancel(settings_standby_catalog_ready);
+    if (s_standby_header_timer != NULL) {
+        lv_timer_delete(s_standby_header_timer);
+        s_standby_header_timer = NULL;
+    }
     if (s_standby_overlay != NULL) lv_obj_delete(s_standby_overlay);
     s_standby_overlay = NULL;
     s_standby_list = NULL;
@@ -642,50 +686,60 @@ static void settings_standby_confirm_cb(lv_event_t *event)
         return;
     }
     settings_standby_close();
-    settings_standby_options_build();
+    settings_standby_options_refresh();
 }
 
-/**
- * @brief Populate standby photo choices from the media catalog.
- */
-static void settings_standby_scan_photos(void)
+static void settings_standby_list_ready(void)
 {
-    static photo_source_list_t sd;
-    static photo_source_list_t builtin;
-    photo_source_scan(PHOTO_SOURCE_SD_ROOT, &sd);
-    photo_source_scan(PHOTO_SOURCE_BUILTIN_ROOT, &builtin);
-    const photo_catalog_source_t sources[] = {
-        {PHOTO_SOURCE_SD_ROOT, PHOTO_SOURCE_SD_LV_ROOT, PHOTO_SOURCE_SD, sd.entries, sd.count},
-        {PHOTO_SOURCE_BUILTIN_ROOT, PHOTO_SOURCE_BUILTIN_LV_ROOT, PHOTO_SOURCE_BUILTIN,
-         builtin.entries, builtin.count},
-    };
-    (void)photo_catalog_merge(sources, 2U, &s_standby_photo_catalog);
-    memset(s_standby_photo_selected, 0, sizeof(s_standby_photo_selected));
-    const standby_prefs_t *prefs = standby_prefs_get();
-    size_t displayable = 0U;
-    for (size_t i = 0U; i < s_standby_photo_catalog.count; ++i) {
-        photo_catalog_entry_t *entry = &s_standby_photo_catalog.entries[i];
-        lv_image_header_t header;
-        if (lv_image_decoder_get_info(entry->lv_path, &header) != LV_RESULT_OK ||
-            !photo_catalog_within_decode_budget(entry->lv_path, header.w, header.h)) continue;
-        bool selected = false;
+    settings_standby_list_build();
+    if (settings_standby_selection_count() > 0U) {
+        lv_obj_remove_state(s_standby_confirm, LV_STATE_DISABLED);
+    }
+}
+
+static void settings_standby_check_photo(lv_timer_t *timer)
+{
+    const photo_catalog_entry_t *entry = &s_standby_photo_catalog.entries[s_standby_checked++];
+    lv_image_header_t header;
+    if (media_catalog_image_header(entry, &header) &&
+        photo_catalog_within_decode_budget(entry->lv_path, header.w, header.h)) {
+        const standby_prefs_t *prefs = standby_prefs_get();
         for (size_t j = 0U; j < prefs->photo_count; ++j) {
             if (prefs->photos[j].source == (entry->source == PHOTO_SOURCE_SD ? 0U : 1U) &&
-                strcmp(prefs->photos[j].name, entry->name) == 0) selected = true;
+                strcmp(prefs->photos[j].name, entry->name) == 0) {
+                s_standby_photo_selected[s_standby_displayable] = true;
+                break;
+            }
         }
-        if (displayable != i) s_standby_photo_catalog.entries[displayable] = *entry;
-        s_standby_photo_selected[displayable++] = selected;
+        s_standby_photo_catalog.entries[s_standby_displayable++] = *entry;
     }
-    s_standby_photo_catalog.count = displayable;
+    if (s_standby_checked == s_standby_photo_catalog.count) {
+        lv_timer_delete(timer);
+        s_standby_header_timer = NULL;
+        s_standby_photo_catalog.count = s_standby_displayable;
+        settings_standby_list_ready();
+    }
 }
 
-static void settings_standby_open(standby_mode_t mode)
+static void settings_standby_catalog_ready(const media_catalog_result_t *result)
 {
-    s_standby_pending_mode = mode;
-    if (mode == STANDBY_PHOTOS) {
-        settings_standby_scan_photos();
+    if (result == NULL) {
+        settings_standby_list_ready();
+        return;
+    }
+    if (s_standby_pending_mode == STANDBY_PHOTOS) {
+        s_standby_photo_catalog = result->photos;
+        if (s_standby_photo_catalog.count > 0U) {
+            s_standby_checked = 0U;
+            s_standby_displayable = 0U;
+            s_standby_header_timer = lv_timer_create(settings_standby_check_photo, 30, NULL);
+            if (s_standby_header_timer != NULL) return;
+            s_standby_photo_catalog.count = 0U;
+        }
     } else {
-        s_standby_video_count = video_player_service_list(s_standby_videos, VIDEO_PLAYER_MAX_ENTRIES);
+        s_standby_video_count = result->videos.count;
+        memcpy(s_standby_videos, result->videos.entries,
+               s_standby_video_count * sizeof(*s_standby_videos));
         s_standby_video_selected = s_standby_video_count;
         const standby_media_t *saved = &standby_prefs_get()->video;
         for (size_t i = 0U; i < s_standby_video_count; ++i) {
@@ -694,7 +748,16 @@ static void settings_standby_open(standby_mode_t mode)
                 s_standby_video_selected = i;
         }
     }
+    settings_standby_list_ready();
+}
+
+static void settings_standby_open(standby_mode_t mode)
+{
     settings_standby_close();
+    s_standby_pending_mode = mode;
+    s_standby_video_count = 0U;
+    s_standby_photo_catalog.count = 0U;
+    memset(s_standby_photo_selected, 0, sizeof(s_standby_photo_selected));
     lv_obj_t *layer = lv_display_get_layer_top(lv_obj_get_display(s_settings_parent));
     s_standby_overlay = lv_obj_create(layer);
     lv_obj_remove_style_all(s_standby_overlay);
@@ -729,7 +792,8 @@ static void settings_standby_open(standby_mode_t mode)
     lv_obj_set_style_pad_row(s_standby_list, SETTINGS_ROW_GAP, 0);
     lv_obj_set_flex_flow(s_standby_list, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_scroll_dir(s_standby_list, LV_DIR_VER);
-    settings_standby_list_build();
+    lv_obj_t *spinner = lv_spinner_create(s_standby_list);
+    lv_obj_set_size(spinner, 32, 32);
     lv_obj_t *footer = lv_obj_create(card);
     lv_obj_remove_style_all(footer);
     lv_obj_set_size(footer, LV_PCT(100), SETTINGS_BUTTON_HEIGHT);
@@ -743,19 +807,22 @@ static void settings_standby_open(standby_mode_t mode)
     lv_obj_set_flex_grow(s_standby_confirm, 1);
     lv_obj_set_height(s_standby_confirm, SETTINGS_BUTTON_HEIGHT);
     lv_obj_add_event_cb(s_standby_confirm, settings_standby_confirm_cb, LV_EVENT_CLICKED, NULL);
-    if (settings_standby_selection_count() == 0U)
-        lv_obj_add_state(s_standby_confirm, LV_STATE_DISABLED);
+    lv_obj_add_state(s_standby_confirm, LV_STATE_DISABLED);
+    media_catalog_load(mode == STANDBY_PHOTOS ? MEDIA_CATALOG_PHOTOS : MEDIA_CATALOG_VIDEOS,
+                       settings_standby_catalog_ready);
 }
 
 static void settings_standby_mode_cb(lv_event_t *event)
 {
-    const standby_mode_t mode = (standby_mode_t)(uintptr_t)lv_event_get_user_data(event);
+    const uint32_t index = lv_buttonmatrix_get_selected_button(lv_event_get_target_obj(event));
+    if (index >= sizeof(s_standby_mode_labels) / sizeof(s_standby_mode_labels[0])) return;
+    const standby_mode_t mode = (standby_mode_t)index;
     if (mode == STANDBY_CLOCK || mode == STANDBY_PCMONITOR) {
         s_standby_draft = *standby_prefs_get();
         s_standby_draft.mode = mode;
         if (standby_prefs_save(&s_standby_draft) != ESP_OK)
             settings_toast(L(DESKTOP_TEXT_SETTINGS_APPLY_FAILED));
-        settings_standby_options_build();
+        settings_standby_options_refresh();
     } else {
         settings_standby_open(mode);
     }
@@ -763,34 +830,39 @@ static void settings_standby_mode_cb(lv_event_t *event)
 
 static void settings_standby_interval_cb(lv_event_t *event)
 {
-    const size_t index = (size_t)(uintptr_t)lv_event_get_user_data(event);
+    const size_t index = lv_buttonmatrix_get_selected_button(lv_event_get_target_obj(event));
     if (index >= 4U) return;
     s_standby_draft = *standby_prefs_get();
     s_standby_draft.photo_interval_seconds = s_standby_intervals[index];
     if (standby_prefs_save(&s_standby_draft) != ESP_OK)
         settings_toast(L(DESKTOP_TEXT_SETTINGS_APPLY_FAILED));
-    settings_standby_interval_build();
+    settings_standby_interval_refresh();
 }
 
 static void build_standby_rows(lv_obj_t *parent)
 {
+    enum {
+        MODE_COUNT = sizeof(s_standby_mode_labels) / sizeof(s_standby_mode_labels[0]),
+        INTERVAL_COUNT = sizeof(s_standby_intervals) / sizeof(s_standby_intervals[0]),
+    };
+    static const char *modes[MODE_COUNT + 1];
+    static char interval_text[INTERVAL_COUNT][12];
+    static const char *intervals[INTERVAL_COUNT + 1];
+    for (size_t i = 0; i < MODE_COUNT; ++i) modes[i] = L(s_standby_mode_labels[i]);
+    for (size_t i = 0; i < INTERVAL_COUNT; ++i) {
+        snprintf(interval_text[i], sizeof(interval_text[i]), L(DESKTOP_TEXT_SETTINGS_STANDBY_INTERVAL_VALUE),
+                 (unsigned)s_standby_intervals[i]);
+        intervals[i] = interval_text[i];
+    }
+    modes[MODE_COUNT] = "";
+    intervals[INTERVAL_COUNT] = "";
     lv_obj_t *row = settings_row(parent, L(DESKTOP_TEXT_SETTINGS_STANDBY));
-    s_standby_options = lv_obj_create(row);
-    lv_obj_remove_style_all(s_standby_options);
-    lv_obj_set_size(s_standby_options, LV_PCT(100), SETTINGS_BUTTON_HEIGHT);
-    lv_obj_align(s_standby_options, LV_ALIGN_BOTTOM_MID, 0, 0);
-    lv_obj_set_style_pad_column(s_standby_options, SETTINGS_SLEEP_OPTION_GAP, 0);
-    lv_obj_set_flex_flow(s_standby_options, LV_FLEX_FLOW_ROW);
-    settings_standby_options_build();
+    s_standby_options = settings_choice_row(row, modes, settings_standby_mode_cb);
+    settings_standby_options_refresh();
 
     row = settings_row(parent, L(DESKTOP_TEXT_SETTINGS_STANDBY_INTERVAL));
-    s_standby_interval_options = lv_obj_create(row);
-    lv_obj_remove_style_all(s_standby_interval_options);
-    lv_obj_set_size(s_standby_interval_options, LV_PCT(100), SETTINGS_BUTTON_HEIGHT);
-    lv_obj_align(s_standby_interval_options, LV_ALIGN_BOTTOM_MID, 0, 0);
-    lv_obj_set_style_pad_column(s_standby_interval_options, SETTINGS_SLEEP_OPTION_GAP, 0);
-    lv_obj_set_flex_flow(s_standby_interval_options, LV_FLEX_FLOW_ROW);
-    settings_standby_interval_build();
+    s_standby_interval_options = settings_choice_row(row, intervals, settings_standby_interval_cb);
+    settings_standby_interval_refresh();
 }
 
 static void spectrum_lines_switch_cb(lv_event_t *event)
@@ -859,9 +931,14 @@ static void battery_calibration_status(desktop_text_key_t key, lv_color_t color)
     lv_obj_set_style_text_color(s_battery_calibration.status, color, 0);
 }
 
+static void build_battery_overlay(lv_obj_t *parent);
+
 static void battery_overlay_open(lv_event_t *event)
 {
     (void)event;
+    if (s_battery_calibration.overlay == NULL) {
+        build_battery_overlay(s_settings_parent);
+    }
     const battery_calibration_t calibration = battery_service_get_calibration();
     char minimum[12] = "";
     char maximum[12] = "";
@@ -1102,7 +1179,6 @@ static void build_power_page(lv_obj_t *parent)
     build_battery_display_row(parent, DESKTOP_TEXT_SETTINGS_SHOW_BATTERY_PERCENT,
                               BATTERY_DISPLAY_PERCENT, battery_display_show_percent());
     build_battery_calibration_row(parent);
-    build_battery_overlay(s_settings_parent);
 #endif
 }
 
@@ -1160,11 +1236,13 @@ static void settings_font_options_build(lv_obj_t *container)
     }
 }
 
+static void build_font_overlay(lv_obj_t *parent);
+
 static void settings_font_row_cb(lv_event_t *event)
 {
     LV_UNUSED(event);
     if (s_font_overlay == NULL) {
-        return;
+        build_font_overlay(s_settings_parent);
     }
     settings_font_options_build(s_font_list);
     lv_obj_remove_flag(s_font_overlay, LV_OBJ_FLAG_HIDDEN);
@@ -1342,7 +1420,6 @@ static void build_language_page(lv_obj_t *parent)
     }
 
     build_font_row(parent);
-    build_font_overlay(s_settings_parent);
 }
 
 typedef struct {
@@ -1433,13 +1510,14 @@ static void settings_weather_overlay_cb(lv_event_t *event)
     lv_obj_add_flag(s_weather_overlay, LV_OBJ_FLAG_HIDDEN);
 }
 
+static void build_weather_overlay(lv_obj_t *parent);
+
 static void settings_weather_web_cb(lv_event_t *event)
 {
     LV_UNUSED(event);
     if (s_weather_overlay == NULL) {
-        return;
+        build_weather_overlay(s_settings_parent);
     }
-
     char url[SETTINGS_WEATHER_URL_MAX];
     const bool online = settings_weather_web_url(url, sizeof(url));
     if (s_weather_qr != NULL) {
@@ -1535,14 +1613,13 @@ static void build_weather_page(lv_obj_t *parent)
     lv_label_set_long_mode(value_label, LV_LABEL_LONG_DOT);
     lv_label_set_text(value_label, value);
     lv_obj_align(value_label, LV_ALIGN_RIGHT_MID, 0, 0);
-    build_weather_overlay(s_settings_parent);
 }
 
 void app_settings_view_refresh_standby(void)
 {
-    settings_sleep_options_build(s_sleep_options);
-    settings_standby_options_build();
-    settings_standby_interval_build();
+    settings_sleep_options_refresh();
+    settings_standby_options_refresh();
+    settings_standby_interval_refresh();
 }
 
 static void settings_clear_page_widgets(void)
@@ -1558,13 +1635,22 @@ static void settings_clear_page_widgets(void)
     s_standby_options = NULL;
     s_standby_interval_options = NULL;
     s_time_source_options = NULL;
+    if (s_font_overlay != NULL) {
+        lv_obj_delete(s_font_overlay);
+    }
     s_font_overlay = NULL;
     s_font_list = NULL;
     s_weather_fields = NULL;
+    if (s_weather_overlay != NULL) {
+        lv_obj_delete(s_weather_overlay);
+    }
     s_weather_overlay = NULL;
     s_weather_qr = NULL;
     s_weather_url = NULL;
 #if CONFIG_BATTERY_MONITOR_ENABLED
+    if (s_battery_calibration.overlay != NULL) {
+        lv_obj_delete(s_battery_calibration.overlay);
+    }
     memset(&s_battery_calibration, 0, sizeof(s_battery_calibration));
 #endif
     s_font_name_count = 0U;
@@ -1586,9 +1672,40 @@ static const settings_page_t s_settings_pages[] = {
 
 static void settings_show_page(const settings_page_t *page);
 
+static uint32_t s_page_started;
+static const char *s_pending_page;
+
+static void settings_page_presented(lv_event_t *event)
+{
+    lv_display_remove_event_cb_with_user_data(lv_event_get_target(event), settings_page_presented, NULL);
+    ESP_LOGI("settings", "page=%s total_ms=%" PRIu32, s_pending_page, lv_tick_elaps(s_page_started));
+    s_pending_page = NULL;
+}
+
 static void settings_open_page_cb(lv_event_t *event)
 {
-    settings_show_page(lv_event_get_user_data(event));
+    const settings_page_t *page = lv_event_get_user_data(event);
+    s_page_started = lv_tick_get();
+    settings_show_page(page);
+    if (s_pending_page == NULL) {
+        lv_display_add_event_cb(lv_obj_get_display(s_settings_parent), settings_page_presented,
+                                LV_EVENT_REFR_READY, NULL);
+    }
+    s_pending_page = page == NULL ? "menu" : L(page->title);
+}
+
+static void settings_draw_category_arrow(lv_event_t *event)
+{
+    lv_area_t area;
+    lv_obj_get_content_coords(lv_event_get_target_obj(event), &area);
+    lv_draw_label_dsc_t glyph;
+    lv_draw_label_dsc_init(&glyph);
+    glyph.text = LV_SYMBOL_RIGHT;
+    glyph.font = lv_font_get_default();
+    glyph.color = C_ACCENT;
+    glyph.align = LV_TEXT_ALIGN_RIGHT;
+    area.y1 += (lv_area_get_height(&area) - lv_font_get_line_height(glyph.font)) / 2;
+    lv_draw_label(lv_event_get_layer(event), &glyph, &area);
 }
 
 static void build_category_menu(lv_obj_t *parent)
@@ -1609,70 +1726,102 @@ static void build_category_menu(lv_obj_t *parent)
         lv_obj_set_flex_grow(card, 1);
         lv_obj_set_height(card, LV_PCT(100));
         lv_obj_set_style_pad_hor(card, SETTINGS_ROW_PAD, 0);
-        lv_obj_set_style_pad_column(card, SETTINGS_ROW_GAP, 0);
-        lv_obj_set_style_bg_color(card, C_ACCENT_SOFT, LV_STATE_PRESSED);
-        lv_obj_set_style_bg_color(card, C_ACCENT_SOFT, LV_STATE_FOCUSED);
-        lv_obj_set_flex_flow(card, LV_FLEX_FLOW_ROW);
-        lv_obj_set_flex_align(card, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+        lv_obj_add_style(card, &s_styles->pressed, LV_STATE_PRESSED);
+        lv_obj_add_style(card, &s_styles->pressed, LV_STATE_FOCUSED);
         lv_obj_add_event_cb(card, settings_open_page_cb, LV_EVENT_CLICKED, (void *)&s_settings_pages[i]);
 
         lv_obj_t *title = lv_label_create(card);
         lv_label_set_text(title, L(s_settings_pages[i].title));
         lv_obj_set_style_text_color(title, C_INK, 0);
-        lv_obj_set_flex_grow(title, 1);
+        lv_obj_set_width(title, LV_PCT(88));
+        lv_obj_align(title, LV_ALIGN_LEFT_MID, 0, 0);
         lv_label_set_long_mode(title, LV_LABEL_LONG_DOT);
 
-        lv_obj_t *arrow = lv_label_create(card);
-        lv_label_set_text(arrow, LV_SYMBOL_RIGHT);
-        lv_obj_set_style_text_font(arrow, lv_font_get_default(), 0);
-        lv_obj_set_style_text_color(arrow, C_ACCENT, 0);
+        lv_obj_add_event_cb(card, settings_draw_category_arrow, LV_EVENT_DRAW_MAIN, NULL);
     }
+}
+
+static void settings_create_layout(void)
+{
+    lv_display_t *display = lv_obj_get_display(s_settings_parent);
+    const int32_t width = lv_display_get_horizontal_resolution(display);
+    const int32_t height = lv_display_get_vertical_resolution(display);
+    desktop_fullscreen_layout_style_panel(s_settings_parent, C_CANVAS, 0);
+    lv_obj_set_size(s_settings_parent, LV_PCT(100), LV_PCT(100));
+    lv_obj_set_style_pad_hor(s_settings_parent, width * 2 / 100, 0);
+    lv_obj_set_style_pad_top(s_settings_parent, height * 3 / 100, 0);
+    lv_obj_set_style_pad_bottom(s_settings_parent, height * 2 / 100, 0);
+    lv_obj_set_style_pad_row(s_settings_parent, 8, 0);
+    lv_obj_set_flex_flow(s_settings_parent, LV_FLEX_FLOW_COLUMN);
+
+    s_header = lv_obj_create(s_settings_parent);
+    desktop_fullscreen_layout_style_panel(s_header, C_CANVAS, 0);
+    lv_obj_set_size(s_header, LV_PCT(100), SETTINGS_HEADER_HEIGHT);
+    s_page_title = lv_label_create(s_header);
+    lv_obj_set_width(s_page_title, LV_PCT(64));
+    lv_label_set_long_mode(s_page_title, LV_LABEL_LONG_DOT);
+    lv_obj_set_style_text_color(s_page_title, C_INK, 0);
+    lv_obj_align(s_page_title, LV_ALIGN_LEFT_MID, 0, 0);
+
+    s_content = lv_obj_create(s_settings_parent);
+    desktop_fullscreen_layout_style_panel(s_content, C_CANVAS, 0);
+    lv_obj_set_width(s_content, LV_PCT(100));
+    lv_obj_set_flex_grow(s_content, 1);
+    lv_obj_set_scrollable(s_content, true);
+    lv_obj_set_scroll_dir(s_content, LV_DIR_VER);
+    lv_obj_set_scrollbar_mode(s_content, LV_SCROLLBAR_MODE_AUTO);
+    lv_obj_set_style_bg_color(s_content, C_DIVIDER, LV_PART_SCROLLBAR);
+}
+
+static lv_obj_t *settings_page_column(void)
+{
+    lv_obj_t *column = desktop_fullscreen_layout_create_panel(s_content, C_CANVAS, 100, 0,
+                                                            LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_max_width(column, SETTINGS_PAGE_MAX_WIDTH, 0);
+    lv_obj_set_height(column, LV_SIZE_CONTENT);
+    lv_obj_set_style_pad_row(column, SETTINGS_ROW_GAP, 0);
+    lv_obj_align(column, LV_ALIGN_TOP_MID, 0, 0);
+    return column;
 }
 
 static void settings_show_page(const settings_page_t *page)
 {
+    /* The fullscreen view repaints once after all mutations, including overlay removal. */
+    lv_display_t *display = lv_obj_get_display(s_settings_parent);
+    lv_display_enable_invalidation(display, false);
     settings_clear_page_widgets();
-    lv_obj_clean(s_settings_parent);
-    const desktop_fullscreen_layout_colors_t colors = {
-        .canvas = C_CANVAS,
-        .surface = C_SURFACE,
-        .ink = C_INK,
-        .ink_muted = C_INK_MUTED,
-    };
-    desktop_fullscreen_layout_t layout;
-    const char *title = L(page != NULL ? page->title : DESKTOP_TEXT_APP_SETTINGS);
-    if (!desktop_fullscreen_layout_create(s_settings_parent, &colors, title, "", "", &layout)) {
-        return;
+    if (s_page_column != NULL) {
+        lv_obj_set_hidden(s_page_column, page == NULL);
+        if (lv_obj_get_child_count(s_page_column) > 0) lv_obj_clean(s_page_column);
     }
-
-    lv_obj_set_height(layout.header, SETTINGS_HEADER_HEIGHT);
-    lv_obj_set_height(layout.title, LV_SIZE_CONTENT);
-    lv_obj_set_hidden(layout.subtitle, true);
-    lv_obj_set_hidden(layout.status, true);
+    if (s_category_menu != NULL) {
+        lv_obj_set_hidden(s_category_menu, page != NULL);
+    }
+    lv_label_set_text(s_page_title, L(page != NULL ? page->title : DESKTOP_TEXT_APP_SETTINGS));
+    if (page != NULL && s_back_button == NULL) {
+        s_back_button = settings_button(s_header, L(DESKTOP_TEXT_SETTINGS_BACK), false);
+        lv_obj_set_size(s_back_button, SETTINGS_BACK_BUTTON_WIDTH, SETTINGS_BUTTON_HEIGHT);
+        lv_obj_align(s_back_button, LV_ALIGN_RIGHT_MID, 0, 0);
+        lv_obj_add_event_cb(s_back_button, settings_open_page_cb, LV_EVENT_CLICKED, NULL);
+    }
+    if (s_back_button != NULL) {
+        lv_obj_set_hidden(s_back_button, page == NULL);
+    }
     if (page != NULL) {
-        lv_obj_t *back = settings_button(layout.actions, L(DESKTOP_TEXT_SETTINGS_BACK), false);
-        lv_obj_set_size(back, SETTINGS_BACK_BUTTON_WIDTH, SETTINGS_BUTTON_HEIGHT);
-        lv_obj_add_event_cb(back, settings_open_page_cb, LV_EVENT_CLICKED, NULL);
+        if (s_page_column == NULL) s_page_column = settings_page_column();
+        page->build(s_page_column);
+    } else if (s_category_menu == NULL) {
+        s_category_menu = settings_page_column();
+        build_category_menu(s_category_menu);
     }
+    lv_obj_scroll_to_y(s_content, 0, LV_ANIM_OFF);
+    lv_display_enable_invalidation(display, true);
+    lv_obj_invalidate(s_settings_parent);
+}
 
-    lv_obj_set_flex_flow(layout.content, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_flex_align(layout.content, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_scrollable(layout.content, true);
-    lv_obj_set_scroll_dir(layout.content, LV_DIR_VER);
-    lv_obj_set_scrollbar_mode(layout.content, LV_SCROLLBAR_MODE_AUTO);
-    lv_obj_set_style_bg_color(layout.content, C_DIVIDER, LV_PART_SCROLLBAR);
-
-    lv_obj_t *column = desktop_fullscreen_layout_create_panel(layout.content, C_CANVAS,
-                                                               100, 0, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_max_width(column, SETTINGS_PAGE_MAX_WIDTH, 0);
-    lv_obj_set_height(column, LV_SIZE_CONTENT);
-    lv_obj_set_style_pad_row(column, SETTINGS_ROW_GAP, 0);
-    if (page != NULL) {
-        page->build(column);
-    } else {
-        build_category_menu(column);
-    }
+bool app_settings_view_prepare_close(void)
+{
+    return media_catalog_cancel(settings_standby_catalog_ready);
 }
 
 void app_settings_view_destroy(void)
@@ -1682,7 +1831,18 @@ void app_settings_view_destroy(void)
     s_language_cb = NULL;
     s_font_cb = NULL;
     s_theme_cb = NULL;
+    if (s_pending_page != NULL) {
+        lv_display_remove_event_cb_with_user_data(lv_obj_get_display(s_settings_parent),
+                                                  settings_page_presented, NULL);
+    }
+    s_pending_page = NULL;
     s_settings_parent = NULL;
+    s_back_button = NULL;
+    s_page_column = NULL;
+    s_category_menu = NULL;
+    s_page_title = NULL;
+    s_content = NULL;
+    s_header = NULL;
 }
 
 void app_settings_view_build(lv_obj_t *parent,
@@ -1703,5 +1863,8 @@ void app_settings_view_build(lv_obj_t *parent,
 
     const bool resume_appearance = s_theme_resume_pending;
     s_theme_resume_pending = false;
+    lv_obj_clean(parent);
+    settings_init_styles();
+    settings_create_layout();
     settings_show_page(resume_appearance ? &s_settings_pages[0] : NULL);
 }

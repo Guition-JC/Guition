@@ -1,6 +1,8 @@
 #include "app_gpio_view.h"
 
+#include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "board_capabilities.h"
 #include "desktop_fullscreen_layout.h"
@@ -13,6 +15,7 @@
 #define PIN_COUNT 10
 
 static const int s_pins[PIN_COUNT] = {8, 9, 10, 11, 12, 13, 14, 15, 18, 19};
+static int s_pwm_pins[PIN_COUNT];
 static lv_obj_t *s_modes[PIN_COUNT];
 static lv_obj_t *s_levels[PIN_COUNT];
 static lv_obj_t *s_outputs[PIN_COUNT];
@@ -71,38 +74,42 @@ static void report(esp_err_t err)
     if (s_toast) s_toast(lv_label_get_text(s_status));
 }
 
+static void update_label(lv_obj_t *obj, const char *text)
+{
+    if (strcmp(lv_label_get_text(obj), text) != 0) {
+        lv_label_set_text(obj, text);
+    }
+}
+
 static void refresh(lv_timer_t *timer)
 {
     (void)timer;
-    bool pwm = false;
     bool unknown = false;
+    char pwm_status[64] = "";
     for (int i = 0; i < PIN_COUNT; ++i) {
-        gpio_control_state_t state;
-        if (gpio_control_get_state(s_pins[i], &state) != ESP_OK) {
-            unknown = true;
-            lv_label_set_text(s_levels[i], "?");
-            lv_dropdown_set_selected(s_modes[i], 5);
-            lv_obj_remove_state(s_outputs[i], LV_STATE_CHECKED);
-            lv_obj_add_state(s_outputs[i], LV_STATE_DISABLED);
-            continue;
+        gpio_control_state_t state = {0};
+        const esp_err_t err = gpio_control_get_state(s_pins[i], &state);
+        if (err == ESP_ERR_NOT_SUPPORTED) continue;
+        const bool known = err == ESP_OK;
+        const uint32_t mode = known ? (uint32_t)state.mode : 5;
+        if (lv_dropdown_get_selected(s_modes[i]) != mode) {
+            lv_dropdown_set_selected(s_modes[i], mode);
         }
-        lv_dropdown_set_selected(s_modes[i], (uint32_t)state.mode);
-        lv_obj_remove_state(s_outputs[i], LV_STATE_CHECKED | LV_STATE_DISABLED);
-        if (state.mode != GPIO_CONTROL_OUTPUT) lv_obj_add_state(s_outputs[i], LV_STATE_DISABLED);
-        if (state.level) lv_obj_add_state(s_outputs[i], LV_STATE_CHECKED);
-        int level;
-        if (state.mode == GPIO_CONTROL_PWM) {
-            pwm = true;
-            lv_label_set_text(s_levels[i], "PWM");
-            lv_label_set_text_fmt(s_pwm_status, "GPIO%d · %lu Hz · %u%%", s_pins[i],
-                                  (unsigned long)state.frequency_hz, state.duty_percent);
-        } else if (gpio_control_read(s_pins[i], &level) == ESP_OK) {
-            lv_label_set_text(s_levels[i], level ? "1" : "0");
+        lv_obj_set_state(s_outputs[i], LV_STATE_DISABLED, !known || state.mode != GPIO_CONTROL_OUTPUT);
+        lv_obj_set_state(s_outputs[i], LV_STATE_CHECKED, known && state.level);
+        if (!known) {
+            unknown = true;
+            update_label(s_levels[i], "?");
+        } else if (state.mode == GPIO_CONTROL_PWM) {
+            update_label(s_levels[i], "PWM");
+            snprintf(pwm_status, sizeof(pwm_status), "GPIO%d · %lu Hz · %u%%", s_pins[i],
+                     (unsigned long)state.frequency_hz, state.duty_percent);
         } else {
-            lv_label_set_text(s_levels[i], "?");
+            update_label(s_levels[i], state.level ? "1" : "0");
         }
     }
-    if (!pwm) lv_label_set_text(s_pwm_status, unknown ? L(DESKTOP_TEXT_GPIO_ERROR) : L(DESKTOP_TEXT_GPIO_PWM_STOPPED));
+    const char *status = unknown ? L(DESKTOP_TEXT_GPIO_ERROR) : L(DESKTOP_TEXT_GPIO_PWM_STOPPED);
+    update_label(s_pwm_status, pwm_status[0] ? pwm_status : status);
 }
 
 static void mode_cb(lv_event_t *event)
@@ -136,7 +143,7 @@ static void pwm_cb(lv_event_t *event)
         return;
     }
     int index = (int)lv_dropdown_get_selected(s_pin);
-    report(gpio_control_pwm(s_pins[index], (uint32_t)hz, (uint8_t)percent));
+    report(gpio_control_pwm(s_pwm_pins[index], (uint32_t)hz, (uint8_t)percent));
     refresh(NULL);
 }
 
@@ -145,7 +152,9 @@ static void stop_cb(lv_event_t *event)
     (void)event;
     for (int i = 0; i < PIN_COUNT; ++i) {
         gpio_control_state_t state;
-        if (gpio_control_get_state(s_pins[i], &state) != ESP_OK || state.mode == GPIO_CONTROL_PWM) {
+        const esp_err_t err = gpio_control_get_state(s_pins[i], &state);
+        if (err == ESP_ERR_NOT_SUPPORTED) continue;
+        if (err != ESP_OK || state.mode == GPIO_CONTROL_PWM) {
             report(gpio_control_set_mode(s_pins[i], GPIO_CONTROL_INPUT));
         }
     }
@@ -219,15 +228,12 @@ void app_gpio_view_build(lv_obj_t *parent, app_gpio_toast_cb_t toast_cb)
 {
     app_gpio_view_cleanup();
     s_toast = toast_cb;
-    const desktop_fullscreen_layout_colors_t colors = {
-        .canvas = DESKTOP_THEME_COLOR(0xDCE8F5, MONITOR_SCREEN),
-        .surface = DESKTOP_THEME_COLOR(0xF7FAFD, MONITOR_PANEL),
-        .ink = DESKTOP_THEME_COLOR(0x122033, MONITOR_TEXT),
-        .ink_muted = DESKTOP_THEME_COLOR(0x53667B, MONITOR_MUTED),
-    };
+    const lv_color_t canvas = DESKTOP_THEME_COLOR(0xDCE8F5, MONITOR_SCREEN);
+    const lv_color_t surface = DESKTOP_THEME_COLOR(0xF7FAFD, MONITOR_PANEL);
     desktop_fullscreen_layout_t layout;
-    if (!desktop_fullscreen_layout_create(parent, &colors, "", "", "", &layout)) return;
-    desktop_fullscreen_layout_remove_page_header(&layout);
+    if (!desktop_fullscreen_layout_create(parent, canvas, NULL, &layout)) {
+        return;
+    }
     lv_obj_set_style_text_font(parent, desktop_font_get_primary(), LV_PART_MAIN);
     if (!FACTORY_BOARD_HEADER_GPIO) {
         label(layout.content, L(DESKTOP_TEXT_GPIO_UNSUPPORTED));
@@ -241,11 +247,12 @@ void app_gpio_view_build(lv_obj_t *parent, app_gpio_toast_cb_t toast_cb)
         return;
     }
     lv_obj_t *pins = desktop_fullscreen_layout_create_panel(
-        layout.content, colors.surface, 61, 12, LV_FLEX_FLOW_COLUMN);
+        layout.content, surface, 61, 12, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_scrollable(pins, true);
     lv_obj_set_style_pad_all(pins, 10, 0);
     lv_obj_set_style_pad_row(pins, 8, 0);
     label(pins, L(DESKTOP_TEXT_GPIO_HEADER));
+    size_t pwm_pin_count = 0;
     for (int i = 0; i < PIN_COUNT; ++i) {
         lv_obj_t *row = lv_obj_create(pins);
         lv_obj_set_size(row, LV_PCT(100), 54);
@@ -259,6 +266,12 @@ void app_gpio_view_build(lv_obj_t *parent, app_gpio_toast_cb_t toast_cb)
         lv_obj_set_scrollable(row, false);
         lv_obj_t *name = label(row, "");
         lv_label_set_text_fmt(name, "GPIO%d", s_pins[i]);
+        gpio_control_state_t state;
+        if (gpio_control_get_state(s_pins[i], &state) == ESP_ERR_NOT_SUPPORTED) {
+            label(row, "UART1");
+            continue;
+        }
+        s_pwm_pins[pwm_pin_count++] = s_pins[i];
         s_modes[i] = dropdown(row, L(DESKTOP_TEXT_GPIO_MODES));
         lv_obj_set_width(s_modes[i], LV_PCT(43));
         lv_obj_add_event_cb(s_modes[i], mode_cb, LV_EVENT_VALUE_CHANGED, (void *)(intptr_t)i);
@@ -273,12 +286,18 @@ void app_gpio_view_build(lv_obj_t *parent, app_gpio_toast_cb_t toast_cb)
         lv_obj_add_event_cb(s_outputs[i], output_cb, LV_EVENT_VALUE_CHANGED, (void *)(intptr_t)i);
     }
     lv_obj_t *pwm = desktop_fullscreen_layout_create_panel(
-        layout.content, colors.surface, 38, 12, LV_FLEX_FLOW_COLUMN);
+        layout.content, surface, 38, 12, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_scrollable(pwm, true);
     lv_obj_set_style_pad_all(pwm, 12, 0);
     lv_obj_set_style_pad_row(pwm, 8, 0);
     label(pwm, L(DESKTOP_TEXT_GPIO_PWM));
-    s_pin = dropdown(pwm, "GPIO8\nGPIO9\nGPIO10\nGPIO11\nGPIO12\nGPIO13\nGPIO14\nGPIO15\nGPIO18\nGPIO19");
+    s_pin = dropdown(pwm, "");
+    lv_dropdown_clear_options(s_pin);
+    for (size_t i = 0; i < pwm_pin_count; ++i) {
+        char option[12];
+        lv_snprintf(option, sizeof(option), "GPIO%d", s_pwm_pins[i]);
+        lv_dropdown_add_option(s_pin, option, LV_DROPDOWN_POS_LAST);
+    }
     lv_obj_set_width(s_pin, LV_PCT(100));
     s_frequency = field(pwm, L(DESKTOP_TEXT_GPIO_FREQUENCY), "1000", 5);
     s_duty = field(pwm, L(DESKTOP_TEXT_GPIO_DUTY), "50", 3);

@@ -14,8 +14,9 @@ esp_err_t monitor_collector_configure(const char *base_url,
                                       const char *username,
                                       const char *password);
 void monitor_collector_pause(bool paused);
-/* Call on the LVGL thread/under its lock. Storage remains valid until next
- * call. Destroy the MonitorUi before restarting/releasing the collector. */
+/* LVGL thread only. Returns NULL for unchanged data unless force is set.
+ * Borrowed storage lasts until the next snapshot/presentation or release. */
+const MonitorSnapshot *monitor_collector_snapshot(bool force);
 bool monitor_collector_present(MonitorUi *ui);
 /* Same LVGL-thread/lock requirement; use when returning from sample preview. */
 bool monitor_collector_present_force(MonitorUi *ui);

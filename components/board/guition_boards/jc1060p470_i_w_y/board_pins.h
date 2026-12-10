@@ -11,8 +11,8 @@
 #define TP_C_I2C_HOST               0
 #define TP_C_SCL_PIN                GPIO_NUM_8
 #define TP_C_SDA_PIN                GPIO_NUM_7
-#define TP_C_RST_PIN                GPIO_NUM_NC
-#define TP_C_INT_PIN                GPIO_NUM_NC
+#define TP_C_RST_PIN                GPIO_NUM_NC // TP RST: GPIO21; use this GPIO for hardware reset.
+#define TP_C_INT_PIN                GPIO_NUM_NC // TP INT: GPIO22; use this GPIO for interrupts.
 #define WIFI_SDIO_CLK_PIN           GPIO_NUM_18
 #define WIFI_SDIO_CMD_PIN           GPIO_NUM_19
 #define WIFI_SDIO_D0_PIN            GPIO_NUM_14

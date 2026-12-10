@@ -20,5 +20,6 @@ DESKTOP_APP_REGISTER(settings) = {
     DESKTOP_APP_THEMED_CANVAS(0xDCE8F5, MONITOR_SCREEN),
     .order = 1,
     .open = open_app,
+    .prepare_close = app_settings_view_prepare_close,
     .close = app_settings_view_destroy,
 };

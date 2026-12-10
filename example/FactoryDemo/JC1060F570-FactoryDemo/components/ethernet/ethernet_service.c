@@ -13,10 +13,13 @@
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "lwip/netif.h"
+#include "nvs.h"
 #include "sdkconfig.h"
 
 #define ETHERNET_SERVICE_TAG "ethernet_service"
 #define ETHERNET_SERVICE_LOCK_TIMEOUT_MS 100
+#define ETHERNET_NVS_NAMESPACE "ethernet"
+#define ETHERNET_NVS_AUTOSTART "autostart"
 #define ETHERNET_SERVICE_TASK_STACK 4096
 #define ETHERNET_SERVICE_TASK_PRIORITY 4
 #define ETHERNET_SERVICE_EVENT_POLL_MS 100
@@ -627,6 +630,31 @@ static void ethernet_worker(void *arg)
     }
 }
 
+static esp_err_t start_worker_locked(void)
+{
+    if (s_worker == NULL && xTaskCreate(ethernet_worker, "ethernet_init", ETHERNET_SERVICE_TASK_STACK,
+                                       NULL, ETHERNET_SERVICE_TASK_PRIORITY, &s_worker) != pdPASS) {
+        s_worker = NULL;
+        s_status.last_error = ESP_ERR_NO_MEM;
+        return ESP_ERR_NO_MEM;
+    }
+    s_status.enabled = true;
+    return ESP_OK;
+}
+
+static esp_err_t read_autostart(bool *enabled)
+{
+    nvs_handle_t handle;
+    uint8_t value = 0;
+    esp_err_t ret = nvs_open(ETHERNET_NVS_NAMESPACE, NVS_READONLY, &handle);
+    if (ret == ESP_OK) {
+        ret = nvs_get_u8(handle, ETHERNET_NVS_AUTOSTART, &value);
+        nvs_close(handle);
+    }
+    *enabled = ret == ESP_OK && value == 1;
+    return ret == ESP_ERR_NVS_NOT_FOUND ? ESP_OK : ret;
+}
+
 #endif
 
 esp_err_t ethernet_service_init(void)
@@ -646,7 +674,6 @@ esp_err_t ethernet_service_init(void)
         return ESP_ERR_NO_MEM;
     }
     memset(&s_status, 0, sizeof(s_status));
-    s_status.enabled = FACTORY_ETHERNET_CONFIGURED != 0;
     s_status.configured = FACTORY_ETHERNET_CONFIGURED != 0;
     s_status.speed = ETH_SPEED_MAX;
 
@@ -659,17 +686,44 @@ esp_err_t ethernet_service_init(void)
     s_lock = NULL;
     return ESP_ERR_INVALID_STATE;
 #else
-    if (xTaskCreate(ethernet_worker, "ethernet_init", ETHERNET_SERVICE_TASK_STACK,
-                    NULL, ETHERNET_SERVICE_TASK_PRIORITY, &s_worker) != pdPASS) {
-        s_worker = NULL;
-        mark_unavailable(UNAVAILABLE_INIT, ESP_ERR_NO_MEM);
-        vSemaphoreDelete(s_dhcp_renew_lock);
-        s_dhcp_renew_lock = NULL;
-        vSemaphoreDelete(s_lock);
-        s_lock = NULL;
-        return ESP_ERR_NO_MEM;
+    bool enabled;
+    esp_err_t ret = read_autostart(&enabled);
+    if (ret == ESP_OK && enabled) {
+        xSemaphoreTake(s_lock, portMAX_DELAY);
+        s_status.autostart = true;
+        ret = start_worker_locked();
+        xSemaphoreGive(s_lock);
     }
-    return ESP_OK;
+    return ret;
+#endif
+}
+
+esp_err_t ethernet_service_set_autostart(bool enabled)
+{
+#if FACTORY_ETHERNET_CONFIGURED
+    if (!lock_status(0)) {
+        return s_lock == NULL ? ESP_ERR_INVALID_STATE : ESP_ERR_TIMEOUT;
+    }
+    nvs_handle_t handle;
+    esp_err_t ret = nvs_open(ETHERNET_NVS_NAMESPACE, NVS_READWRITE, &handle);
+    if (ret == ESP_OK) {
+        ret = nvs_set_u8(handle, ETHERNET_NVS_AUTOSTART, enabled);
+        if (ret == ESP_OK) {
+            ret = nvs_commit(handle);
+        }
+        nvs_close(handle);
+    }
+    if (ret == ESP_OK) {
+        s_status.autostart = enabled;
+        if (enabled) {
+            ret = start_worker_locked();
+        }
+    }
+    xSemaphoreGive(s_lock);
+    return ret;
+#else
+    (void)enabled;
+    return ESP_ERR_NOT_SUPPORTED;
 #endif
 }
 
@@ -687,7 +741,7 @@ esp_err_t ethernet_service_get_status(ethernet_service_status_t *status)
         return ESP_ERR_TIMEOUT;
     }
     refresh_live_status_locked();
-    if (!s_status.initialized) {
+    if (s_status.enabled && !s_status.initialized) {
         s_status.unavailable_count++;
         s_status.unavailable_status_count++;
     }

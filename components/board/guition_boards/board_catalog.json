@@ -194,6 +194,17 @@
       ]
     },
     {
+      "model": "JC3636F318",
+      "board": "jc3636f318",
+      "target": "esp32s31",
+      "capacitive": true,
+      "resistive": false,
+      "default": "capacitive",
+      "drivers": [
+        "CST816S"
+      ]
+    },
+    {
       "model": "JC3636K718",
       "board": "jc3636k718",
       "target": "esp32s3",

@@ -76,3 +76,14 @@ peripherals:
         scl: 10
         sda: 9
       enable_internal_pullup: true
+
+  # BOOT GPIO0 is shared with WS2812 LED strip data; keep disabled while that function is in use.
+  # To enable BOOT, first free this pin, then uncomment gpio_boot and button_boot in both YAML files.
+  # - name: gpio_boot
+  #   type: gpio
+  #   config:
+  #     pin: 0
+  #     mode: GPIO_MODE_INPUT
+  #     pull_up: true
+  #     pull_down: false
+  #     intr_type: GPIO_INTR_DISABLE

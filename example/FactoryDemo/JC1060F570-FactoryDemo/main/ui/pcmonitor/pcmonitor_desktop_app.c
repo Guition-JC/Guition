@@ -64,7 +64,7 @@ static struct {
 
 #define TR(zh, en) (s_app.chinese ? (zh) : (en))
 
-static void show(page_t page);
+static bool show(page_t page);
 
 static void phone_task(void *argument)
 {
@@ -143,20 +143,27 @@ static void hide_keyboard(void)
     }
 }
 
+static void keyboard_done(lv_event_t *event)
+{
+    (void)event;
+    hide_keyboard();
+}
+
 static void focus_field(lv_event_t *event)
 {
     lv_obj_t *field = lv_event_get_target_obj(event);
+    if (!s_app.keyboard) {
+        s_app.keyboard = lv_keyboard_create(s_app.setup);
+        lv_obj_set_size(s_app.keyboard, s_app.host.width, 189);
+        lv_obj_align(s_app.keyboard, LV_ALIGN_BOTTOM_MID, 0, 0);
+        lv_obj_add_event_cb(s_app.keyboard, keyboard_done, LV_EVENT_READY, NULL);
+        lv_obj_add_event_cb(s_app.keyboard, keyboard_done, LV_EVENT_CANCEL, NULL);
+    }
     lv_keyboard_set_textarea(s_app.keyboard, field);
     lv_obj_set_hidden(s_app.keyboard, false);
     lv_obj_set_height(s_app.body, s_app.host.height - 245);
     lv_obj_update_layout(s_app.body);
     lv_obj_scroll_to_view_recursive(field, LV_ANIM_OFF);
-}
-
-static void keyboard_done(lv_event_t *event)
-{
-    (void)event;
-    hide_keyboard();
 }
 
 static lv_obj_t *panel(lv_obj_t *parent, int x, int y, int w, int h, bool framed)
@@ -368,31 +375,74 @@ static void update_phone(void)
     set_status(TR("手机与设备需在同一网络。", "Connect your phone to the same network."));
 }
 
-static void show(page_t page)
+static bool build_dashboard(const MonitorSnapshot *snapshot)
+{
+    const int width = s_app.host.width;
+    const int height = s_app.host.height;
+    s_app.screen = panel(s_app.root, 0, 0, width, height, false);
+    s_app.dashboard = monitor_ui_create_with_snapshot(s_app.screen, snapshot);
+    if (!s_app.dashboard) {
+        lv_obj_delete(s_app.screen);
+        s_app.screen = NULL;
+        return false;
+    }
+
+    button(s_app.screen, TR("设置", "Settings"), width - 164, 2, 76, go_settings);
+    button(s_app.screen, TR("桌面", "Home"), width - 82, 2, 72, request_close);
+    s_app.preview_tag = label(s_app.screen, TR("样例预览 · 非实时数据", "Preview · Sample data"),
+                              12, 3, 275);
+    lv_obj_set_style_bg_color(s_app.preview_tag, lv_color_hex(MONITOR_SCREEN), 0);
+    lv_obj_set_style_bg_opa(s_app.preview_tag, LV_OPA_COVER, 0);
+    lv_obj_set_style_text_color(s_app.preview_tag, lv_color_hex(MONITOR_AMBER), 0);
+    return true;
+}
+
+static void build_setup(void)
+{
+    const int width = s_app.host.width;
+    const int height = s_app.host.height;
+    s_app.setup = panel(s_app.root, 0, 0, width, height, false);
+    label(s_app.setup, "PCMonitor", 24, 15, 150);
+    s_app.link = label(s_app.setup, "", width - 390, 15, 290);
+    button(s_app.setup, TR("桌面", "Home"), width - 82, 2, 72, request_close);
+    s_app.body = panel(s_app.setup, 24, 56, width - 48, height - 56, false);
+    lv_obj_set_scrollable(s_app.body, true);
+    lv_obj_set_scroll_dir(s_app.body, LV_DIR_VER);
+}
+
+static bool show(page_t page)
 {
     hide_keyboard();
+    if (page == PAGE_DASHBOARD) {
+        MonitorSnapshot sample;
+        const MonitorSnapshot *snapshot = NULL;
+        if (s_app.preview) {
+            if (monitor_samples_load(NULL, &sample)) snapshot = &sample;
+        } else if (s_app.owns_collector) {
+            snapshot = monitor_collector_snapshot(true);
+        }
+
+        if (!s_app.dashboard) {
+            if (!build_dashboard(snapshot)) {
+                set_status(TR("无法打开监控面板。", "Unable to open dashboard."));
+                return false;
+            }
+        } else if (snapshot) {
+            monitor_ui_set_snapshot(s_app.dashboard, snapshot);
+        }
+        if (s_app.setup) lv_obj_set_hidden(s_app.setup, true);
+        lv_obj_set_hidden(s_app.screen, false);
+        lv_obj_set_hidden(s_app.preview_tag, !s_app.preview);
+        s_app.page = page;
+        s_app.status = s_app.phone_content = NULL;
+        return true;
+    }
+
     s_app.page = page;
     s_app.status = s_app.phone_content = NULL;
     s_app.rendered_qr[0] = '\0';
-    if (page == PAGE_DASHBOARD) {
-        lv_obj_set_hidden(s_app.setup, true);
-        lv_obj_set_hidden(s_app.screen, false);
-        if (s_app.preview) {
-            MonitorSnapshot sample;
-            if (monitor_samples_load(NULL, &sample)) {
-                monitor_ui_set_snapshot(s_app.dashboard, &sample);
-            }
-            lv_obj_set_hidden(s_app.preview_tag, false);
-        } else {
-            lv_obj_set_hidden(s_app.preview_tag, true);
-            if (s_app.owns_collector) {
-                monitor_collector_present_force(s_app.dashboard);
-            }
-        }
-        return;
-    }
-
-    lv_obj_set_hidden(s_app.screen, true);
+    if (s_app.screen) lv_obj_set_hidden(s_app.screen, true);
+    if (!s_app.setup) build_setup();
     lv_obj_set_hidden(s_app.setup, false);
     lv_obj_clean(s_app.body);
     lv_obj_scroll_to_y(s_app.body, 0, LV_ANIM_OFF);
@@ -424,6 +474,7 @@ static void show(page_t page)
     case PAGE_DASHBOARD:
         break;
     }
+    return true;
 }
 
 static void refresh_phone(void)
@@ -436,7 +487,7 @@ static void refresh_phone(void)
     const char *link = s_app.phone.connected
         ? TR("Wi-Fi 已连接", "Wi-Fi connected")
         : TR("未联网 · 请使用系统 Wi-Fi", "Offline · Use the Wi-Fi app");
-    if (strcmp(lv_label_get_text(s_app.link), link)) {
+    if (s_app.link && strcmp(lv_label_get_text(s_app.link), link)) {
         lv_label_set_text(s_app.link, link);
     }
     update_phone();
@@ -580,32 +631,6 @@ static bool open_app(const desktop_app_host_t *host)
     const int width = host->width;
     const int height = host->height;
     s_app.root = panel(host->body, 0, 0, width, height, false);
-    s_app.screen = panel(s_app.root, 0, 0, width, height, false);
-    s_app.setup = panel(s_app.root, 0, 0, width, height, false);
-    s_app.dashboard = monitor_ui_create(s_app.screen, NULL, NULL);
-    if (!s_app.dashboard) {
-        return false;
-    }
-
-    button(s_app.screen, TR("设置", "Settings"), width - 164, 2, 76, go_settings);
-    button(s_app.screen, TR("桌面", "Home"), width - 82, 2, 72, request_close);
-    s_app.preview_tag = label(s_app.screen, TR("样例预览 · 非实时数据", "Preview · Sample data"),
-                              12, 3, 275);
-    lv_obj_set_style_bg_color(s_app.preview_tag, lv_color_hex(MONITOR_SCREEN), 0);
-    lv_obj_set_style_bg_opa(s_app.preview_tag, LV_OPA_COVER, 0);
-    lv_obj_set_style_text_color(s_app.preview_tag, lv_color_hex(MONITOR_AMBER), 0);
-
-    label(s_app.setup, "PCMonitor", 24, 15, 150);
-    s_app.link = label(s_app.setup, "", width - 390, 15, 290);
-    button(s_app.setup, TR("桌面", "Home"), width - 82, 2, 72, request_close);
-    s_app.body = panel(s_app.setup, 24, 56, width - 48, height - 56, false);
-    lv_obj_set_scrollable(s_app.body, true);
-    lv_obj_set_scroll_dir(s_app.body, LV_DIR_VER);
-    s_app.keyboard = lv_keyboard_create(s_app.setup);
-    lv_obj_set_size(s_app.keyboard, width, 189);
-    lv_obj_align(s_app.keyboard, LV_ALIGN_BOTTOM_MID, 0, 0);
-    lv_obj_add_event_cb(s_app.keyboard, keyboard_done, LV_EVENT_READY, NULL);
-    lv_obj_add_event_cb(s_app.keyboard, keyboard_done, LV_EVENT_CANCEL, NULL);
     s_app.timer = lv_timer_create(refresh, 250, NULL);
     if (!s_app.timer) {
         return false;
@@ -615,8 +640,7 @@ static bool open_app(const desktop_app_host_t *host)
     }
 
     apply_saved_config();
-    show(s_app.has_config ? PAGE_DASHBOARD : PAGE_SERVER);
-    return true;
+    return show(s_app.has_config ? PAGE_DASHBOARD : PAGE_SERVER);
 }
 
 DESKTOP_APP_REGISTER(pcmonitor) = {

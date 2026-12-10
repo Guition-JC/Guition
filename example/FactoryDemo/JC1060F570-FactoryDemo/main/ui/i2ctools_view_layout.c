@@ -75,18 +75,10 @@ void i2ctools_view_build(lv_obj_t *parent, lv_obj_t *full_screen) {
     }
   }
 
-  const desktop_fullscreen_layout_colors_t colors = {
-      .canvas = C_BG,
-      .surface = C_CARD,
-      .ink = C_INK,
-      .ink_muted = C_MUTED,
-  };
   desktop_fullscreen_layout_t layout;
-  if (!desktop_fullscreen_layout_create(parent, &colors, "", "", "", &layout)) {
+  if (!desktop_fullscreen_layout_create(parent, C_BG, NULL, &layout)) {
     return;
   }
-  /** Use the full page height for the I2C operation cards. */
-  desktop_fullscreen_layout_remove_page_header(&layout);
 
   lv_obj_t *config_card = desktop_fullscreen_layout_create_panel(
       layout.content, C_CARD, 30, 12, LV_FLEX_FLOW_COLUMN);

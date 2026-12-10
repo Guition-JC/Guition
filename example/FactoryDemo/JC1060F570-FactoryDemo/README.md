@@ -7,7 +7,7 @@ An ESP-IDF factory demo for the Guition JC1060F570C board. It provides a touch-s
 ## Requirements
 
 - JC1060F570C board, USB data cable and a computer with access to its serial port.
-- ESP-IDF **6.2.0 or later** with ESP32-S31 support and its installed tools. We recommend installing ESP-IDF using Espressif Installation Manager (EIM). The dependency versions are declared in `main/idf_component.yml`; ESP-IDF Component Manager generates `dependencies.lock` when it resolves them.
+- ESP-IDF **6.1.1** with ESP32-S31 support and its installed tools. We recommend installing ESP-IDF using Espressif Installation Manager (EIM). The dependency versions are declared in `main/idf_component.yml`; ESP-IDF Component Manager generates `dependencies.lock` when it resolves them.
 - Network access for the ESP-IDF Component Manager when dependencies are not already available locally.
 
 ## Build
@@ -15,25 +15,25 @@ An ESP-IDF factory demo for the Guition JC1060F570C board. It provides a touch-s
 Open a terminal in the project root and activate the EIM-installed ESP-IDF environment. On Linux with Bash:
 
 ```bash
-source ~/.espressif/tools/activate_idf_master.sh
+source ~/.espressif/tools/activate_idf_v6.1.1.sh
 ```
 
 On Linux with Fish:
 
 ```fish
-source ~/.espressif/tools/activate_idf_master.fish
+source ~/.espressif/tools/activate_idf_v6.1.1.fish
 ```
 
 The activation script path depends on the EIM installation and selected ESP-IDF version. Configure a fresh checkout and build:
 
 ```bash
-idf.py --preview set-target esp32s31
+idf.py set-target esp32s31
 idf.py bmgr -b jc1060f570c
 idf.py menuconfig
 idf.py build
 ```
 
-ESP32-S31 is a preview target in ESP-IDF master, so target selection requires `--preview`. The project provides `sdkconfig.defaults`; ESP-IDF generates the local `sdkconfig` during configuration.
+The project provides `sdkconfig.defaults`. ESP-IDF generates the local `sdkconfig` during configuration.
 
 Use `idf.py menuconfig` to inspect or change the configuration. The build generates `build/FactoryDemo.bin` along with bootloader, partition table, model, assets and font images. The asset set is selected according to the board configuration.
 

@@ -76,3 +76,12 @@ peripherals:
         scl: 8
         sda: 7
       enable_internal_pullup: true
+
+  - name: gpio_boot
+    type: gpio
+    config:
+      pin: 0
+      mode: GPIO_MODE_INPUT
+      pull_up: true
+      pull_down: false
+      intr_type: GPIO_INTR_DISABLE

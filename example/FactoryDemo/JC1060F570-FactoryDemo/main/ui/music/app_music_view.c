@@ -1,5 +1,6 @@
 #include "app_music_view.h"
 
+#include <stdatomic.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -8,6 +9,8 @@
 
 #include "music_player.h"
 #include "esp_bt_audio_defs.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #include "driver/jpeg_decode.h"
 #if defined(ESP_PLATFORM)
 #include "esp_attr.h"
@@ -33,8 +36,13 @@
 #define L(key) desktop_language_lookup(key)
 
 #define MUSIC_ARM_ANIM_MS 450
-#define MUSIC_DISC_TURN_MS 10000
+#if CONFIG_ESP_BOARD_JC8048F550
+#define MUSIC_DISC_TURN_MS 24000U
+#else
+#define MUSIC_DISC_TURN_MS 10000U
+#endif
 #define MUSIC_POLL_MS 500
+#define MUSIC_COMMAND_POLL_MS 50
 #if CONFIG_ESP_BOARD_JC8048F550 || CONFIG_ESP_BOARD_JC8048F543
 
 #define MUSIC_DISC_PIVOT_X 128
@@ -70,8 +78,13 @@
 
 #define MUSIC_TONEARM_OFFSET_Y 0
 
-#define MUSIC_ICON_DIR "A:/assets/icon/music/"
+#if CONFIG_ESP_BOARD_JC8048F550
+#include "music_control_icons.h"
+#define MUSIC_ICON(name) (&music_##name)
+#else
+#define MUSIC_ICON(name) "A:/assets/icon/music/" #name ".png"
 #define MUSIC_ICON_PROBE_POSIX "/assets/icon/music/icon_c.png"
+#endif
 #define MUSIC_ICON_SIZE 40
 #define MUSIC_BUTTON_SIZE 56
 #define MUSIC_PLAY_BUTTON_SIZE 79
@@ -80,8 +93,13 @@
     (MUSIC_BUTTON_SIZE * 4 + MUSIC_PLAY_BUTTON_SIZE + MUSIC_BUTTON_GAP * 4)
 #define MUSIC_CONTROLS_HEIGHT MUSIC_PLAY_BUTTON_SIZE
 
-#define MUSIC_BACKGROUND_PATH "A:/assets/image/4.jpg"
+#if CONFIG_ESP_BOARD_JC8048F550 && CONFIG_SPIRAM_RODATA
+/* The JPEG engine can DMA directly from the PSRAM-mapped backdrop. */
+#define MUSIC_BACKGROUND_SOURCE (&music_background_image)
+#else
+#define MUSIC_BACKGROUND_SOURCE "A:/assets/image/4.jpg"
 #define MUSIC_BACKGROUND_PROBE_POSIX "/assets/image/4.jpg"
+#endif
 
 #define MUSIC_PROGRESS_TRACK_OPA 64
 
@@ -139,8 +157,8 @@ typedef struct {
 
     lv_obj_t *icon;
 
-    const char *released;
-    const char *pressed;
+    const void *released;
+    const void *pressed;
 } music_button_t;
 
 typedef struct {
@@ -159,6 +177,9 @@ typedef struct {
     lv_obj_t *album_image;
     lv_obj_t *background;
     music_button_t buttons[MUSIC_BUTTON_COUNT];
+    lv_timer_t *disc_timer;
+    uint32_t disc_phase_ms;
+    uint32_t disc_last_tick;
     lv_timer_t *poll_timer;
     lv_timer_t *volume_hide_timer;
     app_music_anim_t animation;
@@ -173,6 +194,7 @@ typedef struct {
     bool snapshot_valid;
     bool playing;
     bool active;
+    bool closing;
     bool use_icon_assets;
 } app_music_view_state_t;
 
@@ -183,6 +205,11 @@ static lv_image_dsc_t s_cover_art_image;
 #endif
 
 static uint8_t *s_cover_art;
+
+/* Owned by the LVGL thread until task creation, and again after finished is published. */
+static esp_err_t (*s_transport_command)(void);
+static esp_err_t s_transport_result;
+static atomic_bool s_transport_finished;
 
 /**
  * @brief 获取页面持有的封面缓冲区；调用方须持有 LVGL 锁。
@@ -214,20 +241,20 @@ static const desktop_text_key_t s_artist_keys[MUSIC_TRACK_COUNT] = {
     DESKTOP_TEXT_MUSIC_ARTIST_3,
 };
 
-static const char *const s_button_icons[MUSIC_BUTTON_COUNT] = {
-    MUSIC_ICON_DIR "icon_vol.png",
-    MUSIC_ICON_DIR "icon_prev.png",
-    MUSIC_ICON_DIR "icon_play.png",
-    MUSIC_ICON_DIR "icon_next.png",
-    MUSIC_ICON_DIR "icon_bt.png",
+static const void *const s_button_icons[MUSIC_BUTTON_COUNT] = {
+    MUSIC_ICON(icon_vol),
+    MUSIC_ICON(icon_prev),
+    MUSIC_ICON(icon_play),
+    MUSIC_ICON(icon_next),
+    MUSIC_ICON(icon_bt),
 };
 
-static const char *const s_button_pressed_icons[MUSIC_BUTTON_COUNT] = {
-    MUSIC_ICON_DIR "icon_vol_p.png",
-    MUSIC_ICON_DIR "icon_prev_p.png",
+static const void *const s_button_pressed_icons[MUSIC_BUTTON_COUNT] = {
+    MUSIC_ICON(icon_vol_p),
+    MUSIC_ICON(icon_prev_p),
     NULL,
-    MUSIC_ICON_DIR "icon_next_p.png",
-    MUSIC_ICON_DIR "icon_bt_p.png",
+    MUSIC_ICON(icon_next_p),
+    MUSIC_ICON(icon_bt_p),
 };
 
 static const char *const s_button_glyphs[MUSIC_BUTTON_COUNT] = {
@@ -249,6 +276,7 @@ static lv_obj_t *music_label(lv_obj_t *parent, const char *text, lv_color_t colo
     return label;
 }
 
+#ifdef MUSIC_BACKGROUND_PROBE_POSIX
 static bool music_file_readable(const char *posix_path)
 {
     FILE *probe = fopen(posix_path, "rb");
@@ -258,6 +286,7 @@ static bool music_file_readable(const char *posix_path)
     fclose(probe);
     return true;
 }
+#endif
 
 static void music_panel_make_transparent(lv_obj_t *panel)
 {
@@ -277,17 +306,21 @@ static void music_button_feedback_cb(lv_event_t *event)
     lv_image_set_src(button->icon, pressed ? button->pressed : button->released);
 }
 
-static void music_button_set_icon(music_button_t *button, const char *icon, const char *glyph)
+static void music_button_set_icon(music_button_t *button, const void *icon, const char *glyph)
 {
     if (button == NULL || button->icon == NULL) {
         return;
     }
     if (s_music.use_icon_assets) {
-        button->released = icon;
-        lv_image_set_src(button->icon, icon);
+        if (button->released != icon || lv_image_get_src(button->icon) == NULL) {
+            button->released = icon;
+            lv_image_set_src(button->icon, icon);
+        }
         return;
     }
-    lv_label_set_text(button->icon, glyph);
+    if (strcmp(lv_label_get_text(button->icon), glyph) != 0) {
+        lv_label_set_text(button->icon, glyph);
+    }
 }
 
 static void music_button_create(lv_obj_t *row, music_button_id_t id, lv_event_cb_t callback,
@@ -300,6 +333,9 @@ static void music_button_create(lv_obj_t *row, music_button_id_t id, lv_event_cb
     button->pressed = s_music.use_icon_assets ? s_button_pressed_icons[id] : NULL;
 
     button->button = lv_button_create(row);
+    if (!s_music.use_icon_assets && !DESKTOP_THEME_TECH && id == MUSIC_BUTTON_SOURCE) {
+        lv_obj_set_style_bg_color(button->button, C_DISC, 0);
+    }
     lv_obj_set_size(button->button, size, size);
     lv_obj_set_style_bg_opa(button->button, LV_OPA_TRANSP, 0);
     lv_obj_set_style_border_width(button->button, 0, 0);
@@ -331,7 +367,7 @@ static void music_button_create(lv_obj_t *row, music_button_id_t id, lv_event_cb
 
     if (play_button && s_music.use_icon_assets && !DESKTOP_THEME_TECH) {
         lv_obj_t *base = lv_image_create(button->button);
-        lv_image_set_src(base, MUSIC_ICON_DIR "icon_c.png");
+        lv_image_set_src(base, MUSIC_ICON(icon_c));
         lv_obj_clear_flag(base, LV_OBJ_FLAG_CLICKABLE);
         lv_obj_center(base);
     }
@@ -368,39 +404,17 @@ static const lv_font_t *music_text_font(const char *text)
     return &lv_font_montserrat_14;
 }
 
-static void music_set_track_text(lv_obj_t *label, const char *text)
+static void music_set_label(lv_obj_t *label, const char *text, const lv_font_t *font)
 {
     if (label == NULL) {
         return;
     }
-    lv_obj_set_style_text_font(label, music_text_font(text), 0);
-    lv_label_set_text(label, text);
-}
-
-static void music_set_lyric_text(lv_obj_t *label, const char *text)
-{
-    if (label == NULL) {
-        return;
+    if (lv_obj_get_style_text_font(label, LV_PART_MAIN) != font) {
+        lv_obj_set_style_text_font(label, font, 0);
     }
-#if CONFIG_ESP_BOARD_JC8048F550 || CONFIG_ESP_BOARD_JC8048F543
-    lv_obj_set_style_text_font(label, desktop_font_get_artist(), 0);
-#else
-    lv_obj_set_style_text_font(label, desktop_font_get_lyric(), 0);
-#endif
-    lv_label_set_text(label, text);
-}
-
-static void music_set_artist_text(lv_obj_t *label, const char *text)
-{
-    if (label == NULL) {
-        return;
+    if (strcmp(lv_label_get_text(label), text) != 0) {
+        lv_label_set_text(label, text);
     }
-#if CONFIG_ESP_BOARD_JC8048F550 || CONFIG_ESP_BOARD_JC8048F543
-    lv_obj_set_style_text_font(label, desktop_font_get_title(), 0);
-#else
-    lv_obj_set_style_text_font(label, desktop_font_get_artist(), 0);
-#endif
-    lv_label_set_text(label, text);
 }
 
 static uint32_t bounded_track_index(uint32_t track_index)
@@ -660,8 +674,8 @@ static void music_sync_transport_icons(void)
     }
 
     music_button_set_icon(&s_music.buttons[MUSIC_BUTTON_PLAY],
-                          s_music.playing ? MUSIC_ICON_DIR "icon_pause.png"
-                                          : MUSIC_ICON_DIR "icon_play.png",
+                          s_music.playing ? MUSIC_ICON(icon_pause)
+                                          : MUSIC_ICON(icon_play),
                           s_music.playing ? LV_SYMBOL_PAUSE : LV_SYMBOL_PLAY);
 
     music_button_t *source = &s_music.buttons[MUSIC_BUTTON_SOURCE];
@@ -674,16 +688,17 @@ static void music_sync_transport_icons(void)
     }
     if (s_music.use_icon_assets) {
         music_button_set_icon(source,
-                              bluetooth ? MUSIC_ICON_DIR "icon_bt_p.png"
-                                        : MUSIC_ICON_DIR "icon_bt.png",
+                              bluetooth ? MUSIC_ICON(icon_bt_p)
+                                        : MUSIC_ICON(icon_bt),
                               LV_SYMBOL_BLUETOOTH);
         return;
     }
 
     if (!DESKTOP_THEME_TECH) {
-        lv_obj_set_style_bg_color(source->button, C_DISC, 0);
-        lv_obj_set_style_bg_opa(source->button, bluetooth ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
-        lv_obj_invalidate(source->button);
+        const lv_opa_t opacity = bluetooth ? LV_OPA_COVER : LV_OPA_TRANSP;
+        if (lv_obj_get_style_bg_opa(source->button, LV_PART_MAIN) != opacity) {
+            lv_obj_set_style_bg_opa(source->button, opacity, 0);
+        }
     }
 }
 
@@ -707,10 +722,15 @@ static void music_update_labels(void)
     const bool position_known = s_music.snapshot_valid && s_music.snapshot.position_known;
     music_format_time(time_text, sizeof(time_text), elapsed_ms, duration_ms, position_known);
 
-    music_set_lyric_text(s_music.title, title);
-    music_set_artist_text(s_music.artist, artist);
-    music_set_track_text(s_music.album, album);
-    music_set_track_text(s_music.time, time_text);
+#if CONFIG_ESP_BOARD_JC8048F550 || CONFIG_ESP_BOARD_JC8048F543
+    music_set_label(s_music.title, title, desktop_font_get_artist());
+    music_set_label(s_music.artist, artist, desktop_font_get_title());
+#else
+    music_set_label(s_music.title, title, desktop_font_get_lyric());
+    music_set_label(s_music.artist, artist, desktop_font_get_artist());
+#endif
+    music_set_label(s_music.album, album, music_text_font(album));
+    music_set_label(s_music.time, time_text, music_text_font(time_text));
     music_sync_transport_icons();
     music_set_progress(elapsed_ms, duration_ms, position_known);
 }
@@ -718,7 +738,7 @@ static void music_update_labels(void)
 static void music_source_switch_cb(lv_event_t *event)
 {
     (void)event;
-    if (!s_music.active) {
+    if (!s_music.active || s_music.closing || s_transport_command != NULL) {
         return;
     }
 
@@ -754,18 +774,24 @@ static void music_arm_rotation_cb(void *object, int32_t angle)
     lv_image_set_rotation(object, angle);
 }
 
-static void music_disc_rotation_cb(void *object, int32_t angle)
+static void music_disc_rotation_cb(lv_timer_t *timer)
 {
-    if (!s_music.active || object != s_music.disc) {
-        return;
-    }
-    lv_image_set_rotation(object, angle);
+    (void)timer;
+    const uint32_t now = lv_tick_get();
+    const uint32_t elapsed = now - s_music.disc_last_tick;
+    s_music.disc_last_tick = now;
+    /* A delayed display refresh should not skip the intervening rotation in one frame. */
+    const uint32_t step = LV_MIN(elapsed, 2U * LV_DEF_REFR_PERIOD);
+    s_music.disc_phase_ms = (s_music.disc_phase_ms + step) % MUSIC_DISC_TURN_MS;
+    lv_image_set_rotation(s_music.disc, s_music.disc_phase_ms * APP_MUSIC_DISC_END_ANGLE /
+                                        MUSIC_DISC_TURN_MS);
 }
 
 static void music_stop_disc(void)
 {
-    if (s_music.disc != NULL) {
-        lv_anim_delete(s_music.disc, NULL);
+    if (s_music.disc_timer != NULL) {
+        lv_timer_delete(s_music.disc_timer);
+        s_music.disc_timer = NULL;
     }
 }
 
@@ -784,19 +810,11 @@ static void music_stop_all_animations(void)
 
 static void music_start_disc(void)
 {
-    if (!s_music.active || s_music.disc == NULL) {
+    if (!s_music.active || s_music.disc == NULL || s_music.disc_timer != NULL) {
         return;
     }
-
-    lv_anim_t animation;
-    lv_anim_init(&animation);
-    lv_anim_set_var(&animation, s_music.disc);
-    lv_anim_set_exec_cb(&animation, music_disc_rotation_cb);
-    lv_anim_set_values(&animation, APP_MUSIC_DISC_START_ANGLE,
-                       APP_MUSIC_DISC_END_ANGLE);
-    lv_anim_set_duration(&animation, MUSIC_DISC_TURN_MS);
-    lv_anim_set_repeat_count(&animation, LV_ANIM_REPEAT_INFINITE);
-    lv_anim_start(&animation);
+    s_music.disc_last_tick = lv_tick_get();
+    s_music.disc_timer = lv_timer_create(music_disc_rotation_cb, LV_DEF_REFR_PERIOD, NULL);
 }
 
 static void music_arm_completed_cb(lv_anim_t *animation)
@@ -969,15 +987,32 @@ static void music_volume_slider_cb(lv_event_t *event)
     music_volume_hud_arm_hide();
 }
 
+static void music_transport_worker(void *context)
+{
+    (void)context;
+    s_transport_result = s_transport_command();
+    atomic_store_explicit(&s_transport_finished, true, memory_order_release);
+    vTaskDelete(NULL);
+}
+
 /**
  * @brief 在 LVGL 定时器中读取播放器状态并刷新页面。
  * @param timer 触发回调的 LVGL 定时器。
  */
 static void music_poll_cb(lv_timer_t *timer)
 {
-    (void)timer;
-    if (!s_music.active) {
+    if (!s_music.active || s_music.closing) {
         return;
+    }
+    if (s_transport_command != NULL) {
+        if (!atomic_load_explicit(&s_transport_finished, memory_order_acquire)) {
+            return;
+        }
+        s_transport_command = NULL;
+        lv_timer_set_period(timer, MUSIC_POLL_MS);
+        if (s_transport_result != ESP_OK && s_music.toast_cb != NULL) {
+            s_music.toast_cb(L(DESKTOP_TEXT_MUSIC_UNAVAILABLE));
+        }
     }
 
     if (s_music.volume_hud != NULL &&
@@ -1002,37 +1037,47 @@ static void music_poll_cb(lv_timer_t *timer)
 static void music_action_cb(lv_event_t *event)
 {
     const music_action_t action = (music_action_t)(uintptr_t)lv_event_get_user_data(event);
-    esp_err_t result;
-
+    if (!s_music.active || s_music.closing) {
+        return;
+    }
     if (action == MUSIC_ACTION_VOLUME) {
         music_volume_hud_show();
         return;
     }
-
-    if (action == MUSIC_ACTION_PLAY) {
-        result = s_music.playing ? music_player_service_pause() : music_player_service_play();
-    } else if (action == MUSIC_ACTION_NEXT) {
-        result = music_player_service_next();
-    } else {
-        result = music_player_service_previous();
-    }
-
-    if (result != ESP_OK) {
-        music_update_labels();
-        if (s_music.toast_cb != NULL) {
-            s_music.toast_cb(L(DESKTOP_TEXT_MUSIC_UNAVAILABLE));
-        }
+    if (s_transport_command != NULL) {
         return;
     }
     if (action == MUSIC_ACTION_PLAY) {
-        const bool playing = music_player_service_is_playing();
-        if (playing != s_music.playing) {
-            s_music.playing = playing;
-            music_dispatch(playing ? APP_MUSIC_ANIM_EVENT_PLAY
-                                   : APP_MUSIC_ANIM_EVENT_PAUSE);
-        }
+        s_transport_command = s_music.playing ? music_player_service_pause : music_player_service_play;
+    } else if (action == MUSIC_ACTION_NEXT) {
+        s_transport_command = music_player_service_next;
+    } else {
+        s_transport_command = music_player_service_previous;
     }
-    music_update_labels();
+
+    /* First play scans storage and starts the decoder. Let both idle tasks run during I/O. */
+    atomic_store_explicit(&s_transport_finished, false, memory_order_relaxed);
+    if (s_music.poll_timer == NULL ||
+        xTaskCreate(music_transport_worker, "music_control", 5120, NULL,
+                    tskIDLE_PRIORITY, NULL) != pdPASS) {
+        s_transport_command = NULL;
+        if (s_music.toast_cb != NULL) {
+            s_music.toast_cb(L(DESKTOP_TEXT_MUSIC_UNAVAILABLE));
+        }
+    } else {
+        lv_timer_set_period(s_music.poll_timer, MUSIC_COMMAND_POLL_MS);
+    }
+}
+
+bool app_music_view_prepare_close(void)
+{
+    s_music.closing = true;
+    if (s_transport_command != NULL &&
+        !atomic_load_explicit(&s_transport_finished, memory_order_acquire)) {
+        return false;
+    }
+    s_transport_command = NULL;
+    return true;
 }
 
 void app_music_view_cleanup(void)
@@ -1129,9 +1174,11 @@ static void music_background_create(lv_obj_t *root)
         lv_obj_set_style_bg_grad_dir(root, LV_GRAD_DIR_HOR, 0);
         return;
     }
+#ifdef MUSIC_BACKGROUND_PROBE_POSIX
     if (!music_file_readable(MUSIC_BACKGROUND_PROBE_POSIX)) {
         return;
     }
+#endif
 
     lv_obj_t *image = lv_image_create(root);
     lv_obj_remove_style_all(image);
@@ -1151,10 +1198,10 @@ static void music_background_create(lv_obj_t *root)
         lv_obj_delete(image);
         return;
     }
-    lv_image_set_src(image, MUSIC_BACKGROUND_PATH);
+    lv_image_set_src(image, MUSIC_BACKGROUND_SOURCE);
     lv_image_decoder_dsc_t decoder_dsc;
-    if (lv_image_decoder_open(&decoder_dsc, MUSIC_BACKGROUND_PATH, NULL) != LV_RESULT_OK) {
-        ESP_LOGW(TAG, "music backdrop could not be decoded: %s", MUSIC_BACKGROUND_PATH);
+    if (lv_image_decoder_open(&decoder_dsc, MUSIC_BACKGROUND_SOURCE, NULL) != LV_RESULT_OK) {
+        ESP_LOGW(TAG, "music backdrop could not be decoded");
         lv_obj_delete(image);
         return;
     }
@@ -1257,22 +1304,16 @@ void app_music_view_build(lv_obj_t *parent, app_music_view_toast_cb_t toast_cb)
     s_music.playing = music_player_service_is_playing();
     app_music_anim_reset(&s_music.animation);
 
-    s_music.use_icon_assets =
-        assets_storage_icons_ready() && music_file_readable(MUSIC_ICON_PROBE_POSIX);
+    s_music.use_icon_assets = assets_storage_icons_ready();
+#if !CONFIG_ESP_BOARD_JC8048F550
+    s_music.use_icon_assets = s_music.use_icon_assets && music_file_readable(MUSIC_ICON_PROBE_POSIX);
+#endif
 
-    const desktop_fullscreen_layout_colors_t colors = {
-        .canvas = C_CANVAS,
-
-        .surface = C_CANVAS,
-        .ink = C_INK,
-        .ink_muted = C_INK_MUTED,
-    };
     desktop_fullscreen_layout_t layout;
-    if (!desktop_fullscreen_layout_create(parent, &colors, "", "", "", &layout)) {
+    if (!desktop_fullscreen_layout_create(parent, C_CANVAS, NULL, &layout)) {
         return;
     }
 
-    desktop_fullscreen_layout_remove_page_header(&layout);
     music_background_create(layout.root);
 
     music_panel_make_transparent(layout.content);
@@ -1322,6 +1363,10 @@ void app_music_view_build(lv_obj_t *parent, app_music_view_toast_cb_t toast_cb)
     lv_obj_center(s_music.album_image);
 
     s_music.disc = lv_image_create(artwork);
+#if CONFIG_ESP_BOARD_JC8048F550
+    /* The 256-pixel RGB565A8 disc rotates in software on this board. */
+    lv_image_set_antialias(s_music.disc, false);
+#endif
     lv_image_set_src(s_music.disc, DESKTOP_THEME_VALUE(&img_disc, &tech_img_disc));
     lv_obj_center(s_music.disc);
     lv_image_set_pivot(s_music.disc, MUSIC_DISC_PIVOT_X, MUSIC_DISC_PIVOT_Y);

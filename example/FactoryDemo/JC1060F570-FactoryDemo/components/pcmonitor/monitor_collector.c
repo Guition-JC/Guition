@@ -436,9 +436,9 @@ esp_err_t monitor_collector_start(void) {
   if (lock)
     return ESP_ERR_INVALID_STATE;
   const uint32_t caps = MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT;
-  current = heap_caps_calloc(1, sizeof(*current), caps);
-  published = heap_caps_calloc(1, sizeof(*published), caps);
-  shown = heap_caps_calloc(1, sizeof(*shown), caps);
+  current = heap_caps_malloc(sizeof(*current), caps);
+  published = heap_caps_malloc(sizeof(*published), caps);
+  shown = heap_caps_malloc(sizeof(*shown), caps);
   http_body = heap_caps_malloc(BODY_LIMIT + 1, caps);
   http_document = heap_caps_malloc(sizeof(*http_document), caps);
   lock = xSemaphoreCreateMutex();
@@ -451,7 +451,6 @@ esp_err_t monitor_collector_start(void) {
   lv_timer_pause(close_timer);
   reset(current);
   reset(published);
-  reset(shown);
   serial = 1;
   shown_serial = 0;
   settings.paused = true;
@@ -516,23 +515,13 @@ void monitor_collector_status(char *text, size_t capacity) {
   snprintf(text, capacity, "%s", published->status);
   xSemaphoreGive(lock);
 }
-bool monitor_collector_present_force(MonitorUi *ui) {
-  if (!lock || !ui)
-    return false;
-  /* Only the LVGL thread calls presentation; force the next copy even when
-   * no new sample has arrived since a preview snapshot was displayed. */
+const MonitorSnapshot *monitor_collector_snapshot(bool force) {
+  if (!lock)
+    return NULL;
   xSemaphoreTake(lock, portMAX_DELAY);
-  shown_serial = serial - 1;
-  xSemaphoreGive(lock);
-  return monitor_collector_present(ui);
-}
-bool monitor_collector_present(MonitorUi *ui) {
-  if (!lock || !ui)
-    return false;
-  xSemaphoreTake(lock, portMAX_DELAY);
-  if (serial == shown_serial) {
+  if (!force && serial == shown_serial) {
     xSemaphoreGive(lock);
-    return false;
+    return NULL;
   }
   memcpy(shown, published, sizeof(*shown));
   shown_serial = serial;
@@ -617,7 +606,20 @@ bool monitor_collector_present(MonitorUi *ui) {
                              .total_receive = shown->received[i],
                              .total_send = shown->sent[i]};
     }
-  monitor_ui_set_snapshot(ui, &snapshot);
+  return &snapshot;
+}
+
+bool monitor_collector_present(MonitorUi *ui) {
+  const MonitorSnapshot *latest = ui ? monitor_collector_snapshot(false) : NULL;
+  if (!latest) return false;
+  monitor_ui_set_snapshot(ui, latest);
+  return true;
+}
+
+bool monitor_collector_present_force(MonitorUi *ui) {
+  const MonitorSnapshot *latest = ui ? monitor_collector_snapshot(true) : NULL;
+  if (!latest) return false;
+  monitor_ui_set_snapshot(ui, latest);
   return true;
 }
 

@@ -22,10 +22,13 @@ extern "C" {
 esp_err_t desktop_boot_video_start(void);
 
 /**
- * @brief 最多等待 timeout_ms 毫秒，然后移除启动视频并显示桌面。 启动失败时也可调用，返回前确保背光开启。
+ * @brief 不持有显示锁等待播放结束，保留启动层的最后一帧。
  * @param timeout_ms 等待视频的最长时间，单位为毫秒。
  */
-void desktop_boot_video_finish(uint32_t timeout_ms);
+void desktop_boot_video_wait_for_end(uint32_t timeout_ms);
+
+/** @brief 桌面就绪后移除启动层并恢复背光。 */
+void desktop_boot_video_finish(void);
 
 /**
  * @brief 查询启动视频是否仍在播放。

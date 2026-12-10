@@ -30,6 +30,7 @@
 #define I2S_PDM_SCK_PIN             GPIO_NUM_39
 
 // 音频输出 / I2S STD out
+#define AUDIO_PA_ENABLE_PIN        GPIO_NUM_50
 #define I2S_STD_DAC_LRCK_PIN        GPIO_NUM_51
 #define I2S_STD_DAC_DATA_PIN        GPIO_NUM_52
 #define I2S_STD_DAC_BCK_PIN         GPIO_NUM_53

@@ -56,3 +56,28 @@ peripherals:
         quadwp_io_num: -1
         quadhd_io_num: -1
         max_transfer_sz: 4096
+
+  # 内置 DAC 音频输出：ESP32 DAC 通道 1 对应 GPIO26。
+  # 通过 esp_board_periph 获取 dac_audio_out 的 periph_dac_handle_t，
+  # 使用其 continuous 句柄和 DAC continuous API 播放；不是 I2S codec 设备。
+  - name: dac_audio_out
+    type: dac
+    role: continuous
+    config:
+      chan_mask: DAC_CHANNEL_MASK_CH1
+      desc_num: 8
+      buf_size: 2048
+      freq_hz: 48000
+      offset: 0
+      clk_src: DAC_DIGI_CLK_SRC_DEFAULT
+      chan_mode: DAC_CHANNEL_MODE_SIMUL
+
+
+  - name: gpio_boot
+    type: gpio
+    config:
+      pin: 0
+      mode: GPIO_MODE_INPUT
+      pull_up: true
+      pull_down: false
+      intr_type: GPIO_INTR_DISABLE

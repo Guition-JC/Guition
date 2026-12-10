@@ -175,19 +175,19 @@ esp_err_t i2ctools_app_write_registers(i2ctools_app_t *app,
 esp_err_t i2ctools_app_dump_registers(i2ctools_app_t *app,
                                       uint8_t device_address,
                                       uint8_t chunk_size,
-                                      i2ctools_app_dump_result_t *result) {
+                                      i2ctools_app_dump_result_t *result,
+                                      bool (*cancelled)(void)) {
   if (result == NULL ||
       (chunk_size != 1U && chunk_size != 2U && chunk_size != 4U)) {
     return ESP_ERR_INVALID_ARG;
   }
-  esp_err_t ret = i2ctools_app_require_configured(app);
-  if (ret != ESP_OK) {
-    return ret;
-  }
-
   memset(result, 0, sizeof(*result));
   result->chunk_size = chunk_size;
-  result->first_error = ESP_OK;
+  esp_err_t ret = i2ctools_app_require_configured(app);
+  if (ret != ESP_OK) {
+    result->first_error = ret;
+    return ret;
+  }
 
   i2c_master_dev_handle_t device = NULL;
   ret = i2ctools_app_add_device(app, device_address, &device);
@@ -198,6 +198,9 @@ esp_err_t i2ctools_app_dump_registers(i2ctools_app_t *app,
 
   for (uint16_t offset = 0; offset < I2CTOOLS_APP_DUMP_SIZE;
        offset += chunk_size) {
+    if (cancelled != NULL && cancelled()) {
+      break;
+    }
     uint8_t register_address = (uint8_t)offset;
     ret = i2c_master_transmit_receive(device, &register_address, 1U,
                                       &result->data[offset], chunk_size,

@@ -23,7 +23,7 @@ For complete ESP Board Manager usage instructions, see its [component documentat
 
 ## Compatibility
 
-The current version is `0.2.4`. [idf_component.yml](idf_component.yml) defines the dependency requirements:
+The current version is `0.3.0`. [idf_component.yml](idf_component.yml) defines the dependency requirements:
 
 | Dependency | Version |
 | --- | --- |
@@ -71,7 +71,7 @@ The tables below describe the configurations provided by this component. Board i
 | [jc3636k518](jc3636k518/) | ST77916 (QSPI) | 360×360 | CST816S / None | SDMMC | PDM input |
 | [jc3636k718](jc3636k718/) | ST77916 (QSPI) | 360×360 | CST816S / None | SDMMC | PDM input + I2S output |
 | [jc3636w518](jc3636w518/) | ST77916 (QSPI) | 360×360 | CST816S / None | SDMMC | PDM input + I2S output |
-| [jc4827w543](jc4827w543/) | ST77916 (QSPI) | 480×272 | GT911 / XPT2046 / None | SPI | - |
+| [jc4827w543](jc4827w543/) | NV3041 (QSPI) | 480×272 | GT911 / XPT2046 / None | SPI | - |
 | [jc8048w550](jc8048w550/) | ST7262 (RGB) | 800×480 | GT911 / None | SPI | - |
 
 ### ESP32
@@ -117,7 +117,7 @@ After activating the environment, the `espressif/esp_board_manager` extension do
 `idf.py add-dependency` adds a component dependency; it does not also download separately published example projects. To run `display_lv_demo_widgets`, execute the following commands in the directory where you want to store your projects:
 
 ```bash
-idf.py create-project-from-example "guition/guition_boards=0.2.4:display_lv_demo_widgets"
+idf.py create-project-from-example "guition/guition_boards=0.3.0:display_lv_demo_widgets"
 cd display_lv_demo_widgets
 idf.py set-target esp32p4
 idf.py bmgr -b jc8012p4a1
@@ -126,16 +126,22 @@ idf.py build
 idf.py -p PORT flash monitor
 ```
 
-This workflow uses `jc8012p4a1` as an example. Replace `PORT` with the actual serial port. The project creation command downloads the example source code. During the first configuration or build, the component manager automatically downloads `guition_boards` and other dependencies into `managed_components/`. The example already declares the `guition_boards` dependency with a default version constraint of `"*"`, so the component manager automatically selects a version satisfying the project's constraints; there is no need to add the dependency again. To pin the component version, change the version of `guition/guition_boards` in `main/idf_component.yml` to `"==0.2.4"` before configuring or building.
+This workflow uses `jc8012p4a1` as an example. Replace `PORT` with the actual serial port. The project creation command downloads the example source code. During the first configuration or build, the component manager automatically downloads `guition_boards` and other dependencies into `managed_components/`. The example already declares the `guition_boards` dependency with a default version constraint of `"*"`, so the component manager automatically selects a version satisfying the project's constraints; there is no need to add the dependency again. To pin the component version, change the version of `guition/guition_boards` in `main/idf_component.yml` to `"==0.3.0"` before configuring or building.
 
-This command requires version `0.2.4` to be published in the component registry with the `display_lv_demo_widgets` example. If it reports `Cannot find example`, check the version's Examples page and the example name. For usage details, see [Espressif's example project documentation](https://docs.espressif.com/projects/esp-idf/en/latest/esp32/api-guides/tools/idf-component-manager.html#creating-a-project-from-an-example).
+This command requires version `0.3.0` to be published in the component registry with the `display_lv_demo_widgets` example. If it reports `Cannot find example`, check the version's Examples page and the example name. For usage details, see [Espressif's example project documentation](https://docs.espressif.com/projects/esp-idf/en/latest/esp32/api-guides/tools/idf-component-manager.html#creating-a-project-from-an-example).
+
+### Board Function Test Example
+
+[guition_boards_test](examples/guition_boards_test/README_EN.md) tests display colors, full-screen touch drawing, recording and playback, SPIFFS audio, SD cards, the BOOT indicator, HSV LED strips, and rotary inputs. The menu shows only features enabled by the selected board configuration. English is the default language; Chinese is available in menuconfig.
+
+Copy `examples/guition_boards_test` into a separate workspace and follow its README to select the target and board before building. The example uses the registry dependency `guition/guition_boards: "*"` without a machine-specific component path. Once a published version includes this example, download it with `idf.py create-project-from-example "guition/guition_boards:guition_boards_test"`.
 
 ### Add the Component to an Existing Project
 
 Copy this component into your application's `components/guition_boards` directory. Once the component is published in the component registry, you can also add it with:
 
 ```bash
-idf.py add-dependency "guition/guition_boards==0.2.4"
+idf.py add-dependency "guition/guition_boards==0.3.0"
 ```
 
 This component already declares the ESP Board Manager dependency. ESP Board Manager generates the driver dependencies required by each board according to the selected configuration.
@@ -167,7 +173,7 @@ idf.py build
 idf.py -p PORT flash monitor
 ```
 
-During configuration or build, the example downloads `guition/guition_boards` `0.2.4` and other dependencies from the ESP Component Registry into `managed_components/`. No board component copy or local path configuration is required. After initializing the LCD, touch, and backlight, it repeatedly fills the screen with red, green, blue, white, and black, displaying each color for one second. The refresh resolution and pixel format come from the selected board's BMGR configuration. The example does not use LVGL or initialize audio or the SD card.
+During configuration or build, the example downloads `guition/guition_boards` `0.3.0` and other dependencies from the ESP Component Registry into `managed_components/`. No board component copy or local path configuration is required. After initializing the LCD, touch, and backlight, it repeatedly fills the screen with red, green, blue, white, and black, displaying each color for one second. The refresh resolution and pixel format come from the selected board's BMGR configuration. The example does not use LVGL or initialize audio or the SD card.
 
 MIPI DSI / RGB uses two frame buffers: each complete frame is drawn into the inactive buffer, and the previous buffer is reused only after the driver's frame-switch completion event, avoiding writes to the image being scanned out. The board configuration must provide at least two frame buffers; see the [board_init example](examples/board_init/README.md) for synchronization requirements for each interface.
 

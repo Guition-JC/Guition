@@ -1,10 +1,11 @@
-version: "0.2.5"
+version: "0.3.0"
 license: "MIT"
 url: "https://github.com/Guition-JC/Guition"
 repository: "https://github.com/Guition-JC/Guition.git"
 repository_info:
   path: "components/board/guition_boards"
 examples:
+  - path: "examples/guition_boards_test"
   - path: "../../../example/display/display_lv_demo_widgets"
 description: "Guition board definitions and touch adapters for ESP Board Manager"
 targets:
@@ -26,6 +27,9 @@ tags:
   - guition
   - esp_board_manager
 files:
+  include:
+    - "examples/guition_boards_test/docs/*.md"
+    - "examples/guition_boards_test/tools/generate_assets.py"
   exclude:
     - "test/**/*"
     - "**/docs/**/*"

@@ -29,8 +29,8 @@ devices:
       x_max: 360
       y_max: 360
       swap_xy: false
-      mirror_x: false
-      mirror_y: false
+      mirror_x: true
+      mirror_y: true
       invert_color: true
       need_reset: true
       frame_format: RGB565_BE
@@ -65,15 +65,15 @@ devices:
       touch_config:
         x_max: 360
         y_max: 360
-        rst_gpio_num: 8
-        int_gpio_num: -1
+        rst_gpio_num: 8 # TP RST: GPIO8; use this GPIO for hardware reset.
+        int_gpio_num: -1 # TP INT: GPIO7; use this GPIO for interrupts.
         levels:
           reset: 0
           interrupt: 0
         flags:
           swap_xy: false
-          mirror_x: false
-          mirror_y: false
+          mirror_x: true
+          mirror_y: true
       io_i2c_config:
         scl_speed_hz: 400000
         control_phase_bytes: 1
@@ -131,3 +131,42 @@ devices:
           cd: -1
           wp: -1
         ldo_chan_id: -1
+
+  # BOOT GPIO0 is shared with WS2812 LED strip data; keep disabled while that function is in use.
+  # To enable BOOT, first free this pin, then uncomment gpio_boot and button_boot in both YAML files.
+  # - name: button_boot
+  #   type: button
+  #   sub_type: gpio
+  #   config:
+  #     active_level: 0
+  #     enable_power_save: false
+  #     disable_pull: false
+  #   peripherals:
+  #     - gpio_name: gpio_boot
+
+  # WS2812E-1313: GPIO0 is LED data and must not also be initialized as BOOT.
+  - name: led_strip
+    type: led_strip
+    chip: ws2812
+    sub_type: rmt
+    config:
+      strip_gpio_num: 0
+      max_leds: 12
+      led_model: LED_MODEL_WS2812
+      color_component_format: LED_STRIP_COLOR_COMPONENT_FMT_GRB
+      invert_out: false
+      rmt:
+        clk_src: RMT_CLK_SRC_DEFAULT
+        resolution_hz: 10000000
+        mem_block_symbols: 0
+        with_dma: false
+
+  - name: knob
+    type: knob
+    sub_type: gpio
+    config:
+      gpio_encoder_a: 2
+      gpio_encoder_b: 1
+      default_direction: 0
+      enable_power_save: false
+      use_rtc: false

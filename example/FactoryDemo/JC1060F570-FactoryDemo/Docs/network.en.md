@@ -19,7 +19,9 @@ The QR code joins the device hotspot; the one-time code authorizes the configura
 
 ## Ethernet
 
-Connect an Ethernet cable and open **Ethernet** on the desktop to view link status, IPv4 address, subnet mask, gateway and available traffic counters. The link can be up before DHCP assigns an address; the page also offers lease renewal. If no address appears, check the cable, switch or router, and DHCP service.
+Ethernet is off by default. Open **Ethernet** on the desktop and turn on **Start Ethernet at boot** to start it immediately and on future boots. Turning the switch off takes effect at the next boot. The current connection stays active until restart.
+
+Connect an Ethernet cable to view link status, IPv4 address, subnet mask, gateway and available traffic counters. Once the link is up, wait for DHCP to assign an address. The page also offers lease renewal. If no address appears, check the cable, switch or router, and DHCP service.
 
 The Ethernet page also offers TCP and UDP throughput measurement. Once Ethernet has an IPv4 address, enter the peer IPv4 address, port, duration and reporting interval and start; the peer must run a compatible iPerf service. The page shows progress, rates and transferred data.
 
