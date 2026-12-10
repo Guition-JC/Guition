@@ -6,4 +6,8 @@ idf_component_register(
     REQUIRES
         board_capabilities
         esp_driver_uart
+    PRIV_REQUIRES
+        esp_driver_gpio
+        esp_hw_support
+        nvs_flash
 )

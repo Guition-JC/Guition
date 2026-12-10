@@ -1,0 +1,10 @@
+menu "Guition board function tests"
+choice GUITION_TEST_LANGUAGE
+    prompt "Interface language / 界面语言"
+    default GUITION_TEST_LANGUAGE_ENGLISH
+config GUITION_TEST_LANGUAGE_ENGLISH
+    bool "English"
+config GUITION_TEST_LANGUAGE_CHINESE
+    bool "中文"
+endchoice
+endmenu

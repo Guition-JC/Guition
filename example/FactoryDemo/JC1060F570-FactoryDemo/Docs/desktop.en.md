@@ -4,9 +4,13 @@
 
 ## Using the desktop
 
-The touch desktop appears after startup. Swipe horizontally to change pages, tap an icon to open an app, and use the app's back or close control to return. The status bar shows information such as time and connection status. A full-screen app first displays its name and icon while it initializes; a fallback mark is shown if the icon is unavailable.
+The touch desktop appears after startup. Swipe horizontally to change pages, tap an icon to open an app, and use the app's back or close control to return. The status bar shows information such as time and connection status. A full-screen app first displays its name and icon while it initializes. A fallback mark appears if the icon is unavailable.
 
 The first page provides Touch, Settings, Wi-Fi, Calculator, Music, Video, Serial, USB storage and I2C tools, with an Ethernet or GPIO entry depending on the build configuration. The second page provides Clock, AI Chat, Spectrum, Photo Album and Factory Test. Available features depend on the board and configuration.
+
+## Serial Terminal
+
+Open **Serial Terminal → UART1 pins** and select the RX and TX GPIOs that match your wiring. Tap **Save** to apply them immediately and restore them on the next boot. On first use, the terminal takes its pins from **FactoryDemo Configuration → UART RX GPIO / UART TX GPIO** in `idf.py menuconfig`. If you also use Ethernet, select pins that are separate from the board's Ethernet signals.
 
 ## Startup video and display assets
 

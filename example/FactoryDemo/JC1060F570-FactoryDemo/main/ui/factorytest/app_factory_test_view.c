@@ -300,6 +300,7 @@ static void ft_hide_keyboard(void)
 static void ft_forget_menu_pointers(void)
 {
     s_detail_label = NULL;
+    s_duration_field = NULL;
 
     s_wifi_status_label = NULL;
     s_eth_phy_label = NULL;
@@ -324,6 +325,8 @@ static void ft_clean_stage(void)
 }
 
 static void ft_build_menu(void);
+static void ft_build_dialog(void);
+static void ft_build_keyboard(void);
 
 /**
  * @brief Stop audio work and restore the diagnostics menu.
@@ -351,11 +354,8 @@ static lv_obj_t *ft_begin_subview(desktop_text_key_t title_key)
     if (s_layout.content == NULL) {
         return NULL;
     }
-    if (s_keyboard != NULL) {
-        lv_obj_add_flag(s_keyboard, LV_OBJ_FLAG_HIDDEN);
-    }
-    lv_obj_clean(s_layout.content);
     ft_forget_menu_pointers();
+    lv_obj_clean(s_layout.content);
     lv_obj_set_flex_flow(s_layout.content, LV_FLEX_FLOW_ROW);
     lv_obj_set_style_pad_column(s_layout.content, FT_COLUMN_GAP, 0);
 
@@ -387,6 +387,7 @@ static lv_obj_t *ft_begin_subview(desktop_text_key_t title_key)
 
 static void ft_open_view(ft_view_t view)
 {
+    ft_hide_keyboard();
     s_view = view;
     ft_cover(true);
 }
@@ -429,8 +430,17 @@ static void ft_screen_long_press_cb(lv_event_t *event)
  */
 static void ft_start_screen_view(void)
 {
-    if (s_stage == NULL || s_layout.content == NULL) {
+    if (s_layout.content == NULL) {
         return;
+    }
+    if (s_stage == NULL) {
+        s_stage = lv_obj_create(s_parent);
+        ft_style_plain(s_stage, lv_color_black(), 0);
+        lv_obj_set_size(s_stage, s_full_width, s_full_height);
+        lv_obj_set_pos(s_stage, 0, 0);
+        lv_obj_clear_flag(s_stage, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_add_flag(s_stage, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_add_event_cb(s_stage, ft_screen_long_press_cb, LV_EVENT_LONG_PRESSED, NULL);
     }
     if (s_screen_timer != NULL) {
         lv_timer_delete(s_screen_timer);
@@ -476,7 +486,7 @@ static void ft_touch_exit_cb(void *user_data)
  */
 static void ft_start_touch_view(void)
 {
-    if (s_parent == NULL || s_stage == NULL || s_layout.content == NULL) {
+    if (s_parent == NULL || s_layout.content == NULL) {
         return;
     }
     ft_open_view(FT_VIEW_TOUCH);
@@ -578,8 +588,11 @@ static void ft_sd_cancel_cb(lv_event_t *event)
 
 static void ft_show_sd_dialog(void)
 {
-    if (s_dialog == NULL) {
+    if (s_parent == NULL) {
         return;
+    }
+    if (s_dialog == NULL) {
+        ft_build_dialog();
     }
     lv_obj_remove_flag(s_dialog, LV_OBJ_FLAG_HIDDEN);
     lv_obj_move_foreground(s_dialog);
@@ -1103,11 +1116,13 @@ static void ft_item_cb(lv_event_t *event)
 static void ft_duration_event_cb(lv_event_t *event)
 {
     const lv_event_code_t code = lv_event_get_code(event);
-    if (s_keyboard == NULL) {
-        return;
-    }
     if (code == LV_EVENT_CLICKED || code == LV_EVENT_FOCUSED) {
-        lv_keyboard_set_mode(s_keyboard, LV_KEYBOARD_MODE_NUMBER);
+        if (s_duration_field == NULL || lv_event_get_target(event) != s_duration_field) {
+            return;
+        }
+        if (s_keyboard == NULL) {
+            ft_build_keyboard();
+        }
         lv_keyboard_set_textarea(s_keyboard, s_duration_field);
         lv_obj_remove_flag(s_keyboard, LV_OBJ_FLAG_HIDDEN);
         lv_obj_move_foreground(s_keyboard);
@@ -1142,15 +1157,40 @@ static void ft_duration_start_cb(lv_event_t *event)
     ft_start_screen_view();
 }
 
+/* Share the two row styles across the menu. LVGL otherwise refreshes the row
+ * after each individual geometry, padding and outline property is applied. */
+static lv_obj_t *ft_create_row(lv_obj_t *parent, bool result)
+{
+    static lv_style_t styles[2][2];
+    static bool initialized[2][2];
+    const unsigned theme = DESKTOP_THEME_TECH ? 1 : 0;
+    lv_style_t *style = &styles[theme][result];
+    if (!initialized[theme][result]) {
+        lv_style_init(style);
+        lv_style_set_bg_color(style, C_SURFACE);
+        lv_style_set_bg_opa(style, LV_OPA_COVER);
+        lv_style_set_radius(style, result ? 10 : 12);
+        lv_style_set_width(style, LV_PCT(100));
+        lv_style_set_height(style, result ? 40 : FT_ROW_HEIGHT);
+        lv_style_set_pad_left(style, result ? 12 : FT_ROW_PAD);
+        lv_style_set_pad_right(style, result ? 12 : FT_ROW_PAD);
+        if (theme) {
+            lv_style_set_outline_color(style, C_DIVIDER);
+            lv_style_set_outline_width(style, 1);
+            lv_style_set_outline_pad(style, -1);
+        }
+        initialized[theme][result] = true;
+    }
+    lv_obj_t *row = lv_obj_create(parent);
+    lv_obj_remove_style_all(row);
+    lv_obj_add_style(row, style, 0);
+    lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+    return row;
+}
+
 static lv_obj_t *ft_build_menu_row(lv_obj_t *parent, ft_item_t item)
 {
-    lv_obj_t *row = lv_obj_create(parent);
-    ft_style_plain(row, C_SURFACE, 12);
-    lv_obj_set_width(row, LV_PCT(100));
-    lv_obj_set_height(row, FT_ROW_HEIGHT);
-    lv_obj_set_style_pad_left(row, FT_ROW_PAD, 0);
-    lv_obj_set_style_pad_right(row, FT_ROW_PAD, 0);
-    lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_t *row = ft_create_row(parent, false);
     lv_obj_add_flag(row, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(row, ft_item_cb, LV_EVENT_CLICKED, (void *)(uintptr_t)item);
 
@@ -1194,8 +1234,8 @@ static void ft_build_menu(void)
     if (s_layout.content == NULL) {
         return;
     }
-    lv_obj_clean(s_layout.content);
     ft_forget_menu_pointers();
+    lv_obj_clean(s_layout.content);
     lv_obj_set_flex_flow(s_layout.content, LV_FLEX_FLOW_ROW);
     lv_obj_set_style_pad_column(s_layout.content, FT_COLUMN_GAP, 0);
 
@@ -1226,16 +1266,11 @@ static void ft_build_menu(void)
             continue;
         }
 #endif
-        lv_obj_t *row = lv_obj_create(right);
-        ft_style_plain(row, C_SURFACE, 10);
-        lv_obj_set_width(row, LV_PCT(100));
-        lv_obj_set_height(row, 40);
-        lv_obj_set_style_pad_left(row, 12, 0);
-        lv_obj_set_style_pad_right(row, 12, 0);
-        lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_t *row = ft_create_row(right, true);
         lv_obj_t *name = ft_label(row, L(s_item_name_keys[index]), C_INK);
         lv_obj_align(name, LV_ALIGN_LEFT_MID, 0, 0);
-        s_result_labels[index] = ft_label(row, "", C_INK_MUTED);
+        s_result_labels[index] = ft_label(row, ft_result_text(s_results[index]),
+                                          ft_result_color(s_results[index]));
         lv_obj_align(s_result_labels[index], LV_ALIGN_RIGHT_MID, 0, 0);
     }
 
@@ -1245,7 +1280,6 @@ static void ft_build_menu(void)
     lv_label_set_long_mode(s_detail_label, LV_LABEL_LONG_WRAP);
     lv_obj_set_width(s_detail_label, LV_PCT(100));
     lv_obj_set_flex_grow(s_detail_label, 1);
-    ft_render_results();
 }
 
 static void ft_build_dialog(void)
@@ -1358,13 +1392,6 @@ void app_factory_test_view_build(lv_obj_t *parent,
     for (size_t index = 0U; index < FT_ITEM_COUNT; ++index) {
         s_results[index] = FACTORY_TEST_RESULT_PENDING;
     }
-    const desktop_fullscreen_layout_colors_t colors = {
-        .canvas = C_CANVAS,
-        .surface = C_SURFACE,
-        .ink = C_INK,
-        .ink_muted = C_INK_MUTED,
-    };
-
     lv_display_t *display = lv_obj_get_display(parent);
     s_full_width = display != NULL ? lv_display_get_horizontal_resolution(display) : 0;
     s_full_height = display != NULL ? lv_display_get_vertical_resolution(display) : 0;
@@ -1385,22 +1412,9 @@ void app_factory_test_view_build(lv_obj_t *parent,
     lv_obj_set_size(s_host, s_full_width - s_pad_left - s_pad_right,
                     s_full_height - s_pad_top - s_pad_bottom);
     lv_obj_clear_flag(s_host, LV_OBJ_FLAG_SCROLLABLE);
-    if (!desktop_fullscreen_layout_create(s_host, &colors, "", "", "", &s_layout)) {
+    if (!desktop_fullscreen_layout_create(s_host, C_CANVAS, NULL, &s_layout)) {
         return;
     }
-    desktop_fullscreen_layout_remove_page_header(&s_layout);
-
-    s_stage = lv_obj_create(parent);
-    ft_style_plain(s_stage, lv_color_hex(0x000000), 0);
-    lv_obj_set_size(s_stage, s_full_width, s_full_height);
-    lv_obj_set_pos(s_stage, 0, 0);
-    lv_obj_clear_flag(s_stage, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_add_flag(s_stage, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_add_event_cb(s_stage, ft_screen_long_press_cb, LV_EVENT_LONG_PRESSED, NULL);
-    lv_obj_add_flag(s_stage, LV_OBJ_FLAG_HIDDEN);
-
     ft_build_menu();
-    ft_build_dialog();
-    ft_build_keyboard();
     ESP_LOGI(FT_TAG, "factory test page ready");
 }

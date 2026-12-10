@@ -23,11 +23,12 @@
 #define VIDEO_REFRESH_MS 40U
 #define VIDEO_CONTROLS_HIDE_MS 5000U
 
-#define VIDEO_ICON_PLAY "A:/assets/icon/video/play.png"
-#define VIDEO_ICON_PAUSE "A:/assets/icon/video/pause.png"
-#define VIDEO_ICON_PREVIOUS "A:/assets/icon/video/prev.png"
-#define VIDEO_ICON_NEXT "A:/assets/icon/video/next.png"
-#define VIDEO_ICON_VOLUME "A:/assets/icon/video/volume.png"
+#if CONFIG_ESP_BOARD_JC8048F550
+#include "video_control_icons.h"
+#define VIDEO_ICON(name) (&video_##name)
+#else
+#define VIDEO_ICON(name) "A:/assets/icon/video/" #name ".png"
+#endif
 
 #define VIDEO_PLAY_ICON_WIDTH 102
 #define VIDEO_STEP_ICON_WIDTH 62
@@ -67,6 +68,7 @@ typedef struct {
     lv_obj_t *volume_slider;
     lv_timer_t *timer;
     app_video_player_view_toast_cb_t toast_cb;
+    app_video_player_startup_cb_t poll_startup;
 
     uint8_t *display_buffers[2]; /**< 页面持有 RGB565 双缓冲区，解码器直接写入空闲缓冲区。 当前显示缓冲区须在 LVGL 解除引用后才能归还解码器。 */
     uint8_t ready_index;
@@ -84,6 +86,7 @@ typedef struct {
     bool has_displayed;
     bool controls_visible;
     bool icons_ready;
+    bool play_icon_playing;
     bool active;
     uint32_t last_interaction_tick;
     uint32_t shown_error_id;
@@ -113,13 +116,13 @@ static lv_obj_t *flex_label(lv_obj_t *parent, const char *text, lv_color_t color
     return label;
 }
 
-static lv_obj_t *icon_control(lv_obj_t *parent, const char *path, const char *symbol,
+static lv_obj_t *icon_control(lv_obj_t *parent, const void *source, const char *symbol,
                               lv_event_cb_t callback, void *user_data)
 {
     lv_obj_t *control = NULL;
     if (s_video.icons_ready) {
         control = lv_image_create(parent);
-        lv_image_set_src(control, path);
+        lv_image_set_src(control, source);
     } else {
         control = lv_label_create(parent);
         lv_label_set_text(control, symbol);
@@ -132,11 +135,14 @@ static lv_obj_t *icon_control(lv_obj_t *parent, const char *path, const char *sy
 
 static void set_play_icon(bool playing)
 {
-    if (s_video.play_icon == NULL) {
+    if (s_video.play_icon == NULL) return;
+    if (s_video.play_icon_playing == playing &&
+        (!s_video.icons_ready || lv_image_get_src(s_video.play_icon) != NULL)) {
         return;
     }
+    s_video.play_icon_playing = playing;
     if (s_video.icons_ready) {
-        lv_image_set_src(s_video.play_icon, playing ? VIDEO_ICON_PAUSE : VIDEO_ICON_PLAY);
+        lv_image_set_src(s_video.play_icon, playing ? VIDEO_ICON(pause) : VIDEO_ICON(play));
     } else {
         lv_label_set_text(s_video.play_icon, playing ? LV_SYMBOL_PAUSE : LV_SYMBOL_PLAY);
     }
@@ -363,8 +369,19 @@ static bool frame_cb(uint8_t buffer_index, uint16_t width, uint16_t height,
     return accepted;
 }
 
+static bool startup_finished(void)
+{
+    if (s_video.poll_startup != NULL) {
+        if (!s_video.poll_startup(s_video.toast_cb)) return false;
+        s_video.poll_startup = NULL;
+        show_controls();
+    }
+    return true;
+}
+
 static void action_cb(lv_event_t *event)
 {
+    if (!startup_finished()) return;
     show_controls();
     const video_action_t action = (video_action_t)(uintptr_t)lv_event_get_user_data(event);
     video_player_snapshot_t snapshot = {0};
@@ -412,6 +429,7 @@ static void action_cb(lv_event_t *event)
 static void refresh_cb(lv_timer_t *timer)
 {
     (void)timer;
+    if (!startup_finished()) return;
     bool frame_ready = false;
     uint8_t buffer_index = 0U;
     uint16_t width = 0U;
@@ -459,12 +477,12 @@ static void refresh_cb(lv_timer_t *timer)
     }
 }
 
-void app_video_player_view_build(lv_obj_t *parent,
-                                   app_video_player_view_toast_cb_t toast_cb)
+bool app_video_player_view_build(lv_obj_t *parent, app_video_player_view_toast_cb_t toast_cb,
+                                 app_video_player_startup_cb_t poll_startup)
 {
     app_video_player_view_cleanup();
     if (parent == NULL) {
-        return;
+        return false;
     }
     uint16_t display_width = 0U;
     uint16_t display_height = 0U;
@@ -474,12 +492,13 @@ void app_video_player_view_build(lv_obj_t *parent,
         if (toast_cb != NULL) {
             toast_cb(L(video_error_text(display)));
         }
-        return;
+        return false;
     }
 
     video_player_align_resolution(&display_width, &display_height);
     s_video.active = true;
     s_video.toast_cb = toast_cb;
+    s_video.poll_startup = poll_startup;
 
     s_video.display_width = display_width;
     s_video.display_height = display_height;
@@ -534,14 +553,14 @@ void app_video_player_view_build(lv_obj_t *parent,
 
     const int32_t step_offset =
         VIDEO_PLAY_ICON_WIDTH / 2 + VIDEO_TRANSPORT_GAP + VIDEO_STEP_ICON_WIDTH / 2;
-    s_video.play_button = icon_control(s_video.control_panel, VIDEO_ICON_PLAY, LV_SYMBOL_PLAY,
+    s_video.play_button = icon_control(s_video.control_panel, VIDEO_ICON(play), LV_SYMBOL_PLAY,
                                        action_cb, (void *)(uintptr_t)VIDEO_ACTION_PLAY_PAUSE);
     s_video.play_icon = s_video.play_button;
     lv_obj_align(s_video.play_button, LV_ALIGN_CENTER, 0, 0);
-    lv_obj_t *previous = icon_control(s_video.control_panel, VIDEO_ICON_PREVIOUS, LV_SYMBOL_LEFT,
+    lv_obj_t *previous = icon_control(s_video.control_panel, VIDEO_ICON(prev), LV_SYMBOL_LEFT,
                                       action_cb, (void *)(uintptr_t)VIDEO_ACTION_PREVIOUS);
     lv_obj_align(previous, LV_ALIGN_CENTER, -step_offset, 0);
-    lv_obj_t *next = icon_control(s_video.control_panel, VIDEO_ICON_NEXT, LV_SYMBOL_RIGHT,
+    lv_obj_t *next = icon_control(s_video.control_panel, VIDEO_ICON(next), LV_SYMBOL_RIGHT,
                                   action_cb, (void *)(uintptr_t)VIDEO_ACTION_NEXT);
     lv_obj_align(next, LV_ALIGN_CENTER, step_offset, 0);
 
@@ -554,7 +573,7 @@ void app_video_player_view_build(lv_obj_t *parent,
     lv_obj_set_flex_flow(info, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(info, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
-    s_video.name = flex_label(info, L(DESKTOP_TEXT_VIDEO_NO_MEDIA), C_INK);
+    s_video.name = flex_label(info, L(DESKTOP_TEXT_APP_LAUNCH_STARTING), C_INK);
 
     lv_obj_t *bottom = lv_obj_create(s_video.control_panel);
     style_panel(bottom, C_SURFACE, DESKTOP_THEME_VALUE(LV_OPA_TRANSP, LV_OPA_60));
@@ -574,7 +593,7 @@ void app_video_player_view_build(lv_obj_t *parent,
     lv_obj_set_style_bg_color(s_video.progress, DESKTOP_THEME_VALUE(C_WHITE, C_ACCENT),
                               LV_PART_INDICATOR);
 
-    s_video.volume_button = icon_control(s_video.control_panel, VIDEO_ICON_VOLUME,
+    s_video.volume_button = icon_control(s_video.control_panel, VIDEO_ICON(volume),
                                          LV_SYMBOL_AUDIO, volume_button_cb, NULL);
     lv_obj_align(s_video.volume_button, LV_ALIGN_BOTTOM_RIGHT, -20, -34);
 
@@ -608,7 +627,11 @@ void app_video_player_view_build(lv_obj_t *parent,
     reset_frame_geometry();
     (void)video_player_service_set_frame_callback(frame_cb, NULL);
     s_video.timer = lv_timer_create(refresh_cb, VIDEO_REFRESH_MS, NULL);
-    view_render();
+    if (s_video.timer == NULL) {
+        show_video_error(ESP_ERR_NO_MEM);
+        return false;
+    }
+    return true;
 }
 
 void app_video_player_view_cleanup(void)

@@ -1,6 +1,7 @@
 #include "app_wifi_connection_view.h"
 
 #include <stdio.h>
+#include <string.h>
 
 #include "app_wifi_widgets.h"
 #include "desktop_language.h"
@@ -12,6 +13,8 @@ static lv_obj_t *s_ssid_label;
 static lv_obj_t *s_ip_label;
 static lv_obj_t *s_signal_label;
 static lv_obj_t *s_disconnect_button;
+static wifi_service_connection_info_t s_shown;
+static bool s_shown_valid;
 
 static lv_obj_t *make_connection_field(lv_obj_t *parent, const char *title, const char *value)
 {
@@ -38,8 +41,9 @@ static void disconnect_button_cb(lv_event_t *event)
 {
     (void)event;
     const esp_err_t ret = wifi_service_disconnect();
-    app_wifi_connection_view_update();
+    app_wifi_connection_view_update(wifi_service_get_state());
     if (ret != ESP_OK) {
+        s_shown_valid = false;
         lv_label_set_text(s_signal_label, L(DESKTOP_TEXT_WIFI_ERROR_DISCONNECT_FAILED));
     }
 }
@@ -50,6 +54,7 @@ void app_wifi_connection_view_reset(void)
     s_ip_label = NULL;
     s_signal_label = NULL;
     s_disconnect_button = NULL;
+    s_shown_valid = false;
 }
 
 void app_wifi_connection_view_create(lv_obj_t *parent)
@@ -72,13 +77,13 @@ void app_wifi_connection_view_create(lv_obj_t *parent)
                                                 APP_WIFI_C_MUTED, disconnect_button_cb, NULL);
     lv_obj_set_width(s_disconnect_button, LV_PCT(20));
     lv_obj_set_height(s_disconnect_button, LV_PCT(80));
-    app_wifi_connection_view_update();
+    app_wifi_connection_view_update(wifi_service_get_state());
 }
 
 /**
  * @brief Read the service status and update network detail fields.
  */
-void app_wifi_connection_view_update(void)
+void app_wifi_connection_view_update(wifi_service_state_t state)
 {
     if (s_ssid_label == NULL || s_ip_label == NULL || s_signal_label == NULL) {
         return;
@@ -86,24 +91,26 @@ void app_wifi_connection_view_update(void)
 
     wifi_service_connection_info_t info = {0};
     const bool connected = wifi_service_get_connection_info(&info);
-    if (connected && wifi_service_get_state() != WIFI_SERVICE_STATE_CONNECTING) {
-        lv_obj_remove_state(s_disconnect_button, LV_STATE_DISABLED);
-    } else {
-        lv_obj_add_state(s_disconnect_button, LV_STATE_DISABLED);
-    }
-    if (!connected) {
-        lv_label_set_text(s_ssid_label, L(DESKTOP_TEXT_WIFI_FIELD_DISCONNECTED));
-        lv_label_set_text(s_ip_label, "--");
-        lv_label_set_text(s_signal_label, "--");
-        return;
-    }
+    lv_obj_set_state(s_disconnect_button, LV_STATE_DISABLED,
+                     !connected || state == WIFI_SERVICE_STATE_CONNECTING);
 
-    char ip_text[48];
-    char signal_text[48];
-    snprintf(ip_text, sizeof(ip_text), "%s", info.ipv4);
-    snprintf(signal_text, sizeof(signal_text), L(DESKTOP_TEXT_WIFI_FIELD_SIGNAL_VALUE),
-             info.rssi, (unsigned int)info.channel);
-    lv_label_set_text(s_ssid_label, info.ssid);
-    lv_label_set_text(s_ip_label, ip_text);
-    lv_label_set_text(s_signal_label, signal_text);
+    /* A long SSID can be ellipsized in the label. Compare the full service values. */
+    const bool link_changed = !s_shown_valid || connected != s_shown.connected;
+    if (link_changed || (connected && strcmp(info.ssid, s_shown.ssid) != 0)) {
+        lv_label_set_text(s_ssid_label, connected ? info.ssid : L(DESKTOP_TEXT_WIFI_FIELD_DISCONNECTED));
+    }
+    if (link_changed || (connected && strcmp(info.ipv4, s_shown.ipv4) != 0)) {
+        lv_label_set_text(s_ip_label, connected ? info.ipv4 : "--");
+    }
+    if (link_changed || (connected && (info.rssi != s_shown.rssi || info.channel != s_shown.channel))) {
+        char signal_text[48] = "--";
+        if (connected) {
+            snprintf(signal_text, sizeof(signal_text), L(DESKTOP_TEXT_WIFI_FIELD_SIGNAL_VALUE),
+                     info.rssi, (unsigned int)info.channel);
+        }
+        lv_label_set_text(s_signal_label, signal_text);
+    }
+    s_shown = info;
+    s_shown.connected = connected;
+    s_shown_valid = true;
 }

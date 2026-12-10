@@ -1,6 +1,7 @@
 #pragma once
 
 #include "lvgl.h"
+#include "wifi_service.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -18,7 +19,7 @@ void app_wifi_connection_view_create(lv_obj_t *parent);
 /**
  * @brief Refresh displayed connection details from the Wi-Fi service.
  */
-void app_wifi_connection_view_update(void);
+void app_wifi_connection_view_update(wifi_service_state_t state);
 
 #ifdef __cplusplus
 }

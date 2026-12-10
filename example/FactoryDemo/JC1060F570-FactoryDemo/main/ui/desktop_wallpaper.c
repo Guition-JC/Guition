@@ -13,6 +13,9 @@
 #include "esp_attr.h"
 #include "esp_log.h"
 #include "wallpaper_store.h"
+#if CONFIG_ESP_BOARD_JC8048F550 && CONFIG_SPIRAM_RODATA
+#include "desktop_wallpapers.h"
+#endif
 
 #define TAG "desktop_wallpaper"
 
@@ -23,20 +26,29 @@ static lv_obj_t *s_image;
 /** @brief Persist a copy of the wallpaper path in NVS. */
 EXT_RAM_BSS_ATTR static char s_applied_path[WALLPAPER_PATH_MAX];
 
+static const void *wallpaper_source(const char *path)
+{
+#if CONFIG_ESP_BOARD_JC8048F550 && CONFIG_SPIRAM_RODATA
+    if (strcmp(path, s_default_path) == 0) return &classic_wallpaper;
+    if (strcmp(path, s_theme_path) == 0) return &tech_wallpaper;
+#endif
+    return path;
+}
+
 static bool path_is_readable(const char *path)
 {
-    char posix[WALLPAPER_PATH_MAX];
-    struct stat info;
-
-    if (!wallpaper_store_posix_path(path, posix, sizeof(posix))) {
-        return false;
-    }
-    if (stat(posix, &info) != 0 || !S_ISREG(info.st_mode)) {
-        return false;
+    const void *source = wallpaper_source(path);
+    if (source == path) {
+        char posix[WALLPAPER_PATH_MAX];
+        struct stat info;
+        if (!wallpaper_store_posix_path(path, posix, sizeof(posix)) ||
+            stat(posix, &info) != 0 || !S_ISREG(info.st_mode)) {
+            return false;
+        }
     }
 
     lv_image_header_t header;
-    return lv_image_decoder_get_info(path, &header) == LV_RESULT_OK;
+    return lv_image_decoder_get_info(source, &header) == LV_RESULT_OK;
 }
 
 /**
@@ -95,7 +107,7 @@ void desktop_wallpaper_refresh(void)
         return;
     }
 
-    lv_image_set_src(s_image, path);
+    lv_image_set_src(s_image, wallpaper_source(path));
     snprintf(s_applied_path, sizeof(s_applied_path), "%s", path);
     ESP_LOGI(TAG, "wallpaper applied: %s", s_applied_path);
 }

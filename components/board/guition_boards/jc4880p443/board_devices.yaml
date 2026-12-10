@@ -86,8 +86,8 @@ devices:
       touch_config:
         x_max: 800
         y_max: 1280
-        rst_gpio_num: -1
-        int_gpio_num: -1
+        rst_gpio_num: -1 # TP RST: GPIO22; use this GPIO for hardware reset.
+        int_gpio_num: -1 # TP INT: GPIO21; use this GPIO for interrupts.
         flags:
           mirror_x: false
           mirror_y: false
@@ -128,3 +128,13 @@ devices:
           cd: -1
           wp: -1
         ldo_chan_id: 4
+
+  - name: button_boot
+    type: button
+    sub_type: gpio
+    config:
+      active_level: 0
+      enable_power_save: false
+      disable_pull: false
+    peripherals:
+      - gpio_name: gpio_boot

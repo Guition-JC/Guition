@@ -2,6 +2,7 @@
 
 #include <dirent.h>
 #include <errno.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -34,7 +35,6 @@
 /** @brief Playback sources in scan order. */
 #define VIDEO_PLAYER_ASSET_ROOT "/assets/video"
 #define VIDEO_PLAYER_SDCARD_ROOT "/sdcard/video"
-static const char *const s_catalog_roots[] = {VIDEO_PLAYER_ASSET_ROOT, VIDEO_PLAYER_SDCARD_ROOT};
 #define VIDEO_PLAYER_TASK_STACK 8192U
 #define VIDEO_PLAYER_VIDEO_TASK_STACK 6144U
 #define VIDEO_PLAYER_TASK_PRIORITY 4U
@@ -118,6 +118,9 @@ static bool s_extractors_registered;
 static bool s_video_decoders_registered;
 static bool s_audio_decoders_registered;
 static bool s_service_initialized;
+/* A successful scan publishes the immutable /assets prefix of s_service.entries
+ * to catalog readers. SD entries follow it and are rebuilt on every entry. */
+static atomic_int s_cached_asset_count = -1;
 
 static void release_preload_locked(void);
 static esp_err_t start_playback_locked(bool preserve_held_buffers);
@@ -1259,42 +1262,63 @@ finish:
     vTaskDelete(NULL);
 }
 
-/**
- * @brief Scan playback sources, limiting the boot catalog to built-in assets.
- * @param include_card Whether to include the card in the scan.
- */
-static void scan_catalog_locked(bool include_card)
+static bool scan_catalog_root(const char *root, video_player_entry_t *entries,
+                              size_t capacity, size_t *count)
 {
-    s_service.count = 0U;
-    s_service.selected = 0U;
-    for (size_t root = 0U; root < sizeof(s_catalog_roots) / sizeof(s_catalog_roots[0]); ++root) {
-        const char *const root_path = s_catalog_roots[root];
-        if (!include_card && strcmp(root_path, VIDEO_PLAYER_SDCARD_ROOT) == 0) continue;
-        const int64_t scan_start_us = esp_timer_get_time();
-        DIR *directory = opendir(root_path);
-        if (directory == NULL) {
-            ESP_LOGI(TAG, "catalog root %s unavailable after %d ms", root_path,
-                     (int)((esp_timer_get_time() - scan_start_us) / 1000));
+    if (*count >= capacity) return true;
+    const int64_t start_us = esp_timer_get_time();
+    DIR *directory = opendir(root);
+    if (directory == NULL) {
+        ESP_LOGI(TAG, "catalog root %s unavailable after %d ms", root,
+                 (int)((esp_timer_get_time() - start_us) / 1000));
+        return false;
+    }
+
+    bool complete = true;
+    while (*count < capacity) {
+        errno = 0;
+        struct dirent *item = readdir(directory);
+        if (item == NULL) {
+            if (errno != 0) complete = false;
+            break;
+        }
+        if (!video_player_path_is_mp4(item->d_name) ||
+            strlen(item->d_name) >= VIDEO_PLAYER_NAME_MAX) continue;
+        video_player_entry_t *entry = &entries[*count];
+        const int len = snprintf(entry->path, sizeof(entry->path), "%s/%s", root, item->d_name);
+        if (len < 0 || (size_t)len >= sizeof(entry->path)) continue;
+        struct stat st = {0};
+        if (stat(entry->path, &st) != 0) {
+            complete = false;
             continue;
         }
-        struct dirent *entry;
-        while ((entry = readdir(directory)) != NULL && s_service.count < VIDEO_PLAYER_MAX_ENTRIES) {
-            if (!video_player_path_is_mp4(entry->d_name) ||
-                strlen(entry->d_name) >= VIDEO_PLAYER_NAME_MAX) continue;
-            video_player_entry_t *target = &s_service.entries[s_service.count];
-            const int written = snprintf(target->path, sizeof(target->path), "%s/%s", root_path, entry->d_name);
-            struct stat status = {0};
-            if (written < 0 || (size_t)written >= sizeof(target->path) || stat(target->path, &status) != 0 ||
-                !S_ISREG(status.st_mode)) continue;
-            const size_t name_length = strnlen(entry->d_name, sizeof(target->name) - 1U);
-            memcpy(target->name, entry->d_name, name_length);
-            target->name[name_length] = '\0';
-            ++s_service.count;
-        }
-        (void)closedir(directory);
-        ESP_LOGI(TAG, "catalog root %s scanned in %d ms", root_path,
-                 (int)((esp_timer_get_time() - scan_start_us) / 1000));
+        if (!S_ISREG(st.st_mode)) continue;
+        memcpy(entry->name, item->d_name, strlen(item->d_name) + 1U);
+        ++*count;
     }
+    if (closedir(directory) != 0) complete = false;
+    ESP_LOGI(TAG, "catalog root %s scanned in %d ms", root,
+             (int)((esp_timer_get_time() - start_us) / 1000));
+    return complete;
+}
+
+static void scan_catalog_locked(bool include_card)
+{
+    const int cached = atomic_load(&s_cached_asset_count);
+    if (cached < 0) {
+        s_service.count = 0U;
+        if (scan_catalog_root(VIDEO_PLAYER_ASSET_ROOT, s_service.entries,
+                              VIDEO_PLAYER_MAX_ENTRIES, &s_service.count)) {
+            atomic_store(&s_cached_asset_count, (int)s_service.count);
+        }
+    } else {
+        s_service.count = (size_t)cached;
+    }
+    if (include_card) {
+        scan_catalog_root(VIDEO_PLAYER_SDCARD_ROOT, s_service.entries,
+                          VIDEO_PLAYER_MAX_ENTRIES, &s_service.count);
+    }
+    s_service.selected = 0U;
     if (s_service.count > 0U) {
         video_player_state_set_media(&s_service.state, s_service.entries[0].name, 0U);
     }
@@ -1305,25 +1329,14 @@ size_t video_player_service_list(video_player_catalog_entry_t *entries, size_t c
     if (entries == NULL || capacity == 0U) return 0U;
     if (capacity > VIDEO_PLAYER_MAX_ENTRIES) capacity = VIDEO_PLAYER_MAX_ENTRIES;
     size_t count = 0U;
-    for (size_t root = 0U; root < sizeof(s_catalog_roots) / sizeof(s_catalog_roots[0]); ++root) {
-        DIR *directory = opendir(s_catalog_roots[root]);
-        if (directory == NULL) continue;
-        struct dirent *item;
-        while (count < capacity && (item = readdir(directory)) != NULL) {
-            if (!video_player_path_is_mp4(item->d_name) ||
-                strlen(item->d_name) >= VIDEO_PLAYER_NAME_MAX) continue;
-            video_player_catalog_entry_t *entry = &entries[count];
-            const int len = snprintf(entry->path, sizeof(entry->path), "%s/%s",
-                                     s_catalog_roots[root], item->d_name);
-            struct stat st = {0};
-            if (len < 0 || (size_t)len >= sizeof(entry->path) ||
-                stat(entry->path, &st) != 0 || !S_ISREG(st.st_mode)) continue;
-            const size_t name_length = strlen(item->d_name);
-            memcpy(entry->name, item->d_name, name_length + 1U);
-            ++count;
-        }
-        (void)closedir(directory);
+    const int cached = atomic_load(&s_cached_asset_count);
+    if (cached < 0) {
+        scan_catalog_root(VIDEO_PLAYER_ASSET_ROOT, entries, capacity, &count);
+    } else {
+        count = (size_t)cached < capacity ? (size_t)cached : capacity;
+        memcpy(entries, s_service.entries, count * sizeof(*entries));
     }
+    scan_catalog_root(VIDEO_PLAYER_SDCARD_ROOT, entries, capacity, &count);
     return count;
 }
 
@@ -1370,8 +1383,9 @@ static esp_err_t enter_common(bool include_card, bool silent)
         ESP_LOGE(TAG, "VideoPlayer enter failed: no .mp4 files found under %s%s",
                  VIDEO_PLAYER_ASSET_ROOT, include_card ? " or the SD card" : "");
     }
+    const esp_err_t result = s_service.count == 0U ? ESP_ERR_NOT_FOUND : ESP_OK;
     unlock_service();
-    return s_service.count == 0U ? ESP_ERR_NOT_FOUND : ESP_OK;
+    return result;
 }
 
 esp_err_t video_player_service_enter(void)
@@ -1623,6 +1637,7 @@ void video_player_service_get_snapshot(video_player_snapshot_t *snapshot)
         return;
     }
     snapshot->status = s_service.state.status;
+    snapshot->playback_active = s_service.task != NULL || s_service.video_task != NULL;
     snapshot->duration_ms = s_service.state.duration_ms;
     snapshot->position_ms = s_service.state.position_ms;
     snapshot->width = s_service.width;

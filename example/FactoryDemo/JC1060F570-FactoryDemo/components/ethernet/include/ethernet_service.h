@@ -16,6 +16,7 @@ extern "C" {
 
 /** @brief Ethernet link, addressing and driver-status snapshot. */
 typedef struct {
+    bool autostart;
     bool enabled;
     bool configured;
     bool initialized;
@@ -54,10 +55,13 @@ typedef struct {
 } ethernet_service_status_t;
 
 /**
- * @brief Schedule Ethernet initialization without waiting for hardware, link or DHCP.
+ * @brief Restore the boot preference and schedule Ethernet only when enabled.
  * @return ESP_OK on success, or an error code on failure.
  */
 esp_err_t ethernet_service_init(void);
+
+/** Persist the boot preference. Enabling also starts Ethernet for this boot. */
+esp_err_t ethernet_service_set_autostart(bool enabled);
 
 /**
  * @brief Copy Ethernet status with a bounded mutex wait.

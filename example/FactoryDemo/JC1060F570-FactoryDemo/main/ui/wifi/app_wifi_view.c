@@ -75,8 +75,13 @@ static const char *state_text(wifi_service_state_t state)
 
 static void set_status(const char *text, lv_color_t color)
 {
-    if (s_status_label != NULL) {
+    if (s_status_label == NULL) {
+        return;
+    }
+    if (strcmp(lv_label_get_text(s_status_label), text) != 0) {
         lv_label_set_text(s_status_label, text);
+    }
+    if (!lv_color_eq(lv_obj_get_style_text_color(s_status_label, LV_PART_MAIN), color)) {
         lv_obj_set_style_text_color(s_status_label, color, 0);
     }
 }
@@ -476,7 +481,7 @@ static void poll_cb(lv_timer_t *timer)
     (void)timer;
     const wifi_service_state_t state = wifi_service_get_state();
     if (s_page == WIFI_VIEW_LIST) {
-        app_wifi_connection_view_update();
+        app_wifi_connection_view_update(state);
         if (state == WIFI_SERVICE_STATE_SCANNING) {
             s_scan_rendered = false;
         }

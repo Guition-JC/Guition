@@ -60,6 +60,9 @@ typedef struct {
     int64_t started_us;
     bool first_frame_logged;
     int64_t last_yield_us;
+    uint32_t submitted_frames;
+    uint32_t last_submit_ms;
+    uint32_t max_submit_gap_ms;
 
     uint32_t position_ms;
     uint32_t duration_ms;
@@ -169,6 +172,13 @@ static void refresh_cb(lv_timer_t *timer)
     }
     s_boot.displayed_index = buffer_index;
     s_boot.has_displayed = true;
+    const uint32_t now_ms = lv_tick_get();
+    const uint32_t gap_ms = now_ms - s_boot.last_submit_ms;
+    if (frame_was_shown && gap_ms > s_boot.max_submit_gap_ms) {
+        s_boot.max_submit_gap_ms = gap_ms;
+    }
+    s_boot.last_submit_ms = now_ms;
+    ++s_boot.submitted_frames;
     s_boot.frame_shown = true;
     if (frame_was_shown && !s_boot.backlight_attempted) {
         s_boot.backlight_attempted = true;
@@ -352,10 +362,9 @@ esp_err_t desktop_boot_video_start(void)
     return ESP_OK;
 }
 
-void desktop_boot_video_finish(uint32_t timeout_ms)
+void desktop_boot_video_wait_for_end(uint32_t timeout_ms)
 {
     if (!s_boot.playing) {
-        (void)display_backlight_init();
         return;
     }
 
@@ -367,8 +376,8 @@ void desktop_boot_video_finish(uint32_t timeout_ms)
         last_duration_ms = snapshot.duration_ms;
         s_boot.position_ms = snapshot.position_ms;
         s_boot.duration_ms = snapshot.duration_ms;
-        if (snapshot.status == VIDEO_PLAYER_STATUS_ENDED ||
-            snapshot.status == VIDEO_PLAYER_STATUS_ERROR) {
+        if (!snapshot.playback_active &&
+            (snapshot.status == VIDEO_PLAYER_STATUS_ENDED || snapshot.status == VIDEO_PLAYER_STATUS_ERROR)) {
             break;
         }
 
@@ -379,20 +388,37 @@ void desktop_boot_video_finish(uint32_t timeout_ms)
         if ((int32_t)(xTaskGetTickCount() - deadline) >= 0) {
             ESP_LOGW(TAG, "boot video still running after %" PRIu32 " ms; stopping it",
                      timeout_ms);
+            (void)video_player_service_stop();
             break;
         }
         vTaskDelay(pdMS_TO_TICKS(BOOT_VIDEO_POLL_MS));
     }
 
-    ESP_LOGI(TAG, "desktop built behind the clip: slices=%" PRIu32 " lvgl=%" PRId64 " ms",
-             s_build_slices, s_build_slice_us / 1000);
-    ESP_LOGI(TAG, "clip ended after %d ms on the clock (video says %" PRIu32 " ms)",
-             (int)((esp_timer_get_time() - s_boot.started_us) / 1000),
-             last_duration_ms);
     lock_display();
-    teardown_locked();
+    /* Submit any frame queued between the last LVGL tick and decoder shutdown. */
+    refresh_cb(NULL);
+    if (s_boot.has_displayed) {
+        lv_refr_now(lv_obj_get_display(s_boot.image));
+    }
+    s_boot.playing = false;
+    if (s_build_slices != 0) {
+        ESP_LOGI(TAG, "desktop built behind the clip: slices=%" PRIu32 " lvgl=%" PRId64 " ms",
+                 s_build_slices, s_build_slice_us / 1000);
+    }
+    ESP_LOGI(TAG, "clip ended after %d ms on the clock (video says %" PRIu32
+             " ms), LVGL frames=%" PRIu32 " max_gap=%" PRIu32 " ms",
+             (int)((esp_timer_get_time() - s_boot.started_us) / 1000),
+             last_duration_ms, s_boot.submitted_frames, s_boot.max_submit_gap_ms);
     lvgl_display_unlock();
+}
 
+void desktop_boot_video_finish(void)
+{
+    if (s_boot.active) {
+        lock_display();
+        teardown_locked();
+        lvgl_display_unlock();
+    }
     (void)display_backlight_init();
 }
 

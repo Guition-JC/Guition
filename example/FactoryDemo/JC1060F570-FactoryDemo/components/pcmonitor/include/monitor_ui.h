@@ -90,6 +90,8 @@ typedef void (*MonitorSelectionChanged)(MonitorSelection kind, const char *id, v
 /* Set language and text font for subsequent full dashboards. */
 void monitor_ui_set_style(bool chinese, const lv_font_t *text);
 MonitorUi *monitor_ui_create(lv_obj_t *screen, MonitorSelectionChanged on_selection, void *context);
+/* Create the desktop dashboard with its first snapshot in a single render. */
+MonitorUi *monitor_ui_create_with_snapshot(lv_obj_t *screen, const MonitorSnapshot *snapshot);
 /* The standby dashboard renders a read-only overview over the full screen. */
 MonitorUi *monitor_ui_create_standby(lv_obj_t *screen, bool chinese, const lv_font_t *text);
 void monitor_ui_destroy(MonitorUi *ui);

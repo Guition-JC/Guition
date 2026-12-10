@@ -44,7 +44,7 @@ menu "FactoryDemo Configuration"
         default 18
         help
             GPIO used for UART TX. Set to -1 to leave the TX signal unused.
-            JC8048F550 / JC8048F543 use fixed UART1 TX GPIO53.
+            The UART1 terminal uses this default until pins are saved in the app.
 
     config FACTORY_UART_RX_GPIO
         int "UART RX GPIO"
@@ -54,7 +54,7 @@ menu "FactoryDemo Configuration"
         default 19
         help
             GPIO used for UART RX. Set to -1 to leave the RX signal unused.
-            JC8048F550 / JC8048F543 use fixed UART1 RX GPIO52.
+            The UART1 terminal uses this default until pins are saved in the app.
 
     config FACTORY_UART_BAUD_RATE
         int "UART baud rate"

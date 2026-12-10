@@ -32,3 +32,37 @@ peripherals:
         quadwp_io_num: -1
         quadhd_io_num: -1
         max_transfer_sz: 4096
+
+  # 可选 I2S 音频：GPIO40/2/1 默认连接继电器，不能同时用于音频。
+  # 启用前移除 R25/R26/R27 并焊接 R21/R22/R23，停用这些 GPIO 的继电器控制，
+  # 然后取消本文件及另一 board_*.yaml 中可选音频块的注释，并重新生成板级配置。
+  # - name: i2s_audio_out
+  #   type: i2s
+  #   role: master
+  #   format: std-out
+  #   config:
+  #     port: 0
+  #     sample_rate_hz: 48000
+  #     data_bit_width: 16
+  #     slot_mode: I2S_SLOT_MODE_STEREO
+  #     slot_mask: I2S_STD_SLOT_BOTH
+  #     ws_width: 16
+  #     bit_shift: true
+  #     pins:
+  #       mclk: -1
+  #       bclk: 1
+  #       ws: 2
+  #       dout: 40  # 接音频器件 DIN，方向为主控输出。
+  #       din: -1
+
+
+  # BOOT GPIO0 is shared with LCD RGB data; keep disabled while that function is in use.
+  # To enable BOOT, first free this pin, then uncomment gpio_boot and button_boot in both YAML files.
+  # - name: gpio_boot
+  #   type: gpio
+  #   config:
+  #     pin: 0
+  #     mode: GPIO_MODE_INPUT
+  #     pull_up: true
+  #     pull_down: false
+  #     intr_type: GPIO_INTR_DISABLE

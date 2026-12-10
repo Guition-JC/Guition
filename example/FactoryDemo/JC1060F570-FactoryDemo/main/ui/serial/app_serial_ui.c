@@ -1,9 +1,12 @@
 #include "app_serial_ui.h"
 
 #include <limits.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <stdint.h>
 #include <string.h>
 
+#include "driver/gpio.h"
 #include "esp_attr.h"
 #include "esp_err.h"
 #include "esp_heap_caps.h"
@@ -43,6 +46,9 @@ static lv_obj_t *s_terminal;
 static lv_obj_t *s_log;
 static lv_obj_t *s_input;
 static lv_obj_t *s_keyboard;
+static lv_obj_t *s_pin_page;
+static lv_obj_t *s_tx_dropdown;
+static lv_obj_t *s_rx_dropdown;
 static lv_timer_t *s_refresh_timer;
 static unsigned int s_history_revision;
 
@@ -82,56 +88,86 @@ static lv_obj_t *make_button(lv_obj_t *parent, const char *text, int x, int y, i
     return button;
 }
 
-/**
- * @brief Refresh terminal text when the history revision changes.
- * @param timer LVGL history refresh timer.
- */
+static void serial_update_row(uint32_t index, const char *text)
+{
+    lv_obj_t *label = lv_obj_get_child(s_log, index);
+    if (label == NULL) {
+        label = lv_label_create(s_log);
+        lv_obj_set_width(label, LV_PCT(100));
+        lv_label_set_long_mode(label, LV_LABEL_LONG_WRAP);
+    }
+    if (strcmp(lv_label_get_text(label), text) != 0) {
+        lv_label_set_text(label, text);
+    }
+    lv_color_t color = C_SYSTEM_TEXT;
+    if (strncmp(text, "[RX] ", 5) == 0) {
+        color = C_SERIAL_RX;
+    } else if (strncmp(text, "[TX] ", 5) == 0) {
+        color = C_SERIAL_TX;
+    }
+    if (!lv_color_eq(lv_obj_get_style_text_color(label, LV_PART_MAIN), color)) {
+        lv_obj_set_style_text_color(label, color, 0);
+    }
+}
+
+/* Reuse the rows that rolled out of the terminal's history for new messages. */
+static void serial_reuse_rows(const char *first_line, unsigned int changes)
+{
+    const uint32_t count = lv_obj_get_child_count(s_log);
+    uint32_t skip = 0;
+    /* A full single-line history evicts one row per new message. Use that
+     * position first, as adjacent messages can have identical text. */
+    if (count == SERIAL_TERMINAL_HISTORY_LIMIT && changes < count &&
+        strcmp(lv_label_get_text(lv_obj_get_child(s_log, changes)), first_line) == 0) {
+        skip = changes;
+    } else {
+        while (skip < count &&
+               strcmp(lv_label_get_text(lv_obj_get_child(s_log, skip)), first_line) != 0) {
+            ++skip;
+        }
+    }
+    if (skip < count) {
+        for (uint32_t i = 0; i < skip; ++i) {
+            lv_obj_move_to_index(lv_obj_get_child(s_log, 0), -1);
+        }
+    }
+}
+
 static void serial_history_refresh(lv_timer_t *timer)
 {
     (void)timer;
-    if (s_terminal == NULL) {
+    if (s_terminal == NULL || s_pin_page != NULL) {
         return;
     }
     unsigned int revision = serial_terminal_history_revision();
     if (revision == s_history_revision) {
         return;
     }
+    const unsigned int changes = revision - s_history_revision;
     s_history_revision = revision;
-    lv_obj_clean(s_log);
+    uint32_t rows = 0;
     if (s_history_text == NULL ||
         serial_terminal_history_format(s_history_text, SERIAL_TERMINAL_HISTORY_TEXT_SIZE) == 0) {
-        lv_obj_t *label = lv_label_create(s_log);
-        lv_label_set_text(label, L(DESKTOP_TEXT_SERIAL_EMPTY));
-        lv_obj_set_style_text_color(label, C_SYSTEM_TEXT, 0);
-        lv_obj_set_width(label, LV_PCT(100));
-        lv_obj_set_height(s_log, 24);
+        serial_update_row(rows++, L(DESKTOP_TEXT_SERIAL_EMPTY));
     } else {
-        size_t y = 0;
         char *line = s_history_text;
         while (*line != '\0') {
             char *line_end = strchr(line, '\n');
             if (line_end != NULL) {
                 *line_end = '\0';
             }
-            lv_obj_t *label = lv_label_create(s_log);
-            lv_label_set_text(label, line);
-            lv_obj_set_style_text_color(label, strncmp(line, "[RX] ", 5) == 0
-                                                 ? C_SERIAL_RX
-                                                 : (strncmp(line, "[TX] ", 5) == 0 ? C_SERIAL_TX
-                                                                                   : C_SYSTEM_TEXT),
-                                       0);
-            lv_obj_set_width(label, LV_PCT(100));
-            lv_label_set_long_mode(label, LV_LABEL_LONG_WRAP);
-            lv_obj_align(label, LV_ALIGN_TOP_LEFT, 0, (int32_t)y);
-            lv_obj_update_layout(label);
-            y += (size_t)lv_obj_get_height(label) + 4;
+            if (rows == 0) {
+                serial_reuse_rows(line, changes);
+            }
+            serial_update_row(rows++, line);
             if (line_end == NULL) {
                 break;
             }
             line = line_end + 1;
         }
-        lv_obj_set_width(s_log, LV_PCT(100));
-        lv_obj_set_height(s_log, (int32_t)y);
+    }
+    while (lv_obj_get_child_count(s_log) > rows) {
+        lv_obj_delete(lv_obj_get_child(s_log, -1));
     }
     lv_obj_scroll_to_y(s_terminal, LV_COORD_MAX, LV_ANIM_OFF);
 }
@@ -238,6 +274,93 @@ static void serial_command_cb(lv_event_t *event)
     s_show_toast(L(DESKTOP_TEXT_SERIAL_SENT));
 }
 
+static void pin_page_close(lv_event_t *event)
+{
+    (void)event;
+    lv_obj_delete(s_pin_page);
+    s_pin_page = NULL;
+    s_tx_dropdown = NULL;
+    s_rx_dropdown = NULL;
+    lv_obj_remove_flag(lv_obj_get_parent(s_terminal), LV_OBJ_FLAG_HIDDEN);
+    serial_history_refresh(NULL);
+}
+
+static int selected_pin(lv_obj_t *dropdown)
+{
+    char value[8];
+    lv_dropdown_get_selected_str(dropdown, value, sizeof(value));
+    return atoi(value);
+}
+
+static void pin_page_save(lv_event_t *event)
+{
+    esp_err_t err = serial_terminal_set_pins(selected_pin(s_tx_dropdown), selected_pin(s_rx_dropdown));
+    if (err != ESP_OK) {
+        s_show_toast(L(err == ESP_ERR_INVALID_ARG ? DESKTOP_TEXT_SERIAL_PINS_INVALID : DESKTOP_TEXT_SETTINGS_APPLY_FAILED));
+        return;
+    }
+    pin_page_close(event);
+}
+
+static lv_obj_t *pin_dropdown(const char *title, serial_terminal_direction_t direction, int current)
+{
+    lv_obj_t *row = desktop_fullscreen_layout_create_panel(s_pin_page, C_SURFACE, 100, 0, LV_FLEX_FLOW_ROW);
+    lv_obj_set_height(row, LV_SIZE_CONTENT);
+    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(row, 16, 0);
+    lv_obj_t *label = lv_label_create(row);
+    lv_label_set_text(label, title);
+    lv_obj_set_style_text_color(label, C_INK, 0);
+
+    char options[(GPIO_NUM_MAX + 1) * 5];
+    size_t length = 0;
+    unsigned selected = 0;
+    unsigned count = 0;
+    for (int pin = -1; pin < GPIO_NUM_MAX; ++pin) {
+        if (pin != current && !serial_terminal_pin_available(direction, pin)) {
+            continue;
+        }
+        if (pin == current) {
+            selected = count;
+        }
+        length += snprintf(options + length, sizeof(options) - length, "%s%d", count ? "\n" : "", pin);
+        ++count;
+    }
+    lv_obj_t *dropdown = lv_dropdown_create(row);
+    lv_dropdown_set_options(dropdown, options);
+    lv_dropdown_set_selected(dropdown, selected);
+    lv_obj_set_width(dropdown, LV_PCT(45));
+    return dropdown;
+}
+
+static void pin_page_open(lv_event_t *event)
+{
+    (void)event;
+    int tx;
+    int rx;
+    if (!serial_terminal_get_pins(&tx, &rx)) {
+        s_show_toast(L(DESKTOP_TEXT_SERIAL_UNAVAILABLE));
+        return;
+    }
+    lv_obj_add_flag(s_keyboard, LV_OBJ_FLAG_HIDDEN);
+    lv_keyboard_set_textarea(s_keyboard, NULL);
+    lv_obj_t *content = lv_obj_get_parent(s_terminal);
+    lv_obj_add_flag(content, LV_OBJ_FLAG_HIDDEN);
+    s_pin_page = desktop_fullscreen_layout_create_panel(lv_obj_get_parent(content), C_SURFACE, 100, 12,
+                                                       LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_all(s_pin_page, 16, 0);
+    lv_obj_set_style_pad_row(s_pin_page, 12, 0);
+    lv_obj_t *title = lv_label_create(s_pin_page);
+    lv_label_set_text(title, L(DESKTOP_TEXT_SERIAL_PINS));
+    lv_obj_set_style_text_color(title, C_INK, 0);
+    s_rx_dropdown = pin_dropdown("RX GPIO", SERIAL_TERMINAL_DIRECTION_RX, rx);
+    s_tx_dropdown = pin_dropdown("TX GPIO", SERIAL_TERMINAL_DIRECTION_TX, tx);
+    make_button(s_pin_page, L(DESKTOP_TEXT_SETTINGS_BATTERY_SAVE), 0, 0, 180, 46,
+                C_ACCENT_SOFT, pin_page_save, NULL);
+    make_button(s_pin_page, L(DESKTOP_TEXT_ALBUM_CANCEL), 0, 0, 180, 46,
+                C_MUTED, pin_page_close, NULL);
+}
+
 /**
  * @brief Release the refresh timer, keyboard and history buffer.
  */
@@ -251,6 +374,9 @@ void app_serial_ui_destroy(void)
         lv_obj_delete(s_keyboard);
         s_keyboard = NULL;
     }
+    s_pin_page = NULL;
+    s_tx_dropdown = NULL;
+    s_rx_dropdown = NULL;
     s_terminal = NULL;
     s_log = NULL;
     s_input = NULL;
@@ -268,18 +394,11 @@ void app_serial_ui_build(lv_obj_t *body, lv_obj_t *screen, app_serial_toast_cb_t
         }
     }
     s_show_toast = show_toast;
-    const desktop_fullscreen_layout_colors_t colors = {
-        .canvas = DESKTOP_THEME_COLOR(0xDCE8F5, MONITOR_SCREEN),
-        .surface = C_SURFACE,
-        .ink = C_INK,
-        .ink_muted = DESKTOP_THEME_COLOR(0x53667B, MONITOR_MUTED),
-    };
+    const lv_color_t canvas = DESKTOP_THEME_COLOR(0xDCE8F5, MONITOR_SCREEN);
     desktop_fullscreen_layout_t layout;
-    if (!desktop_fullscreen_layout_create(body, &colors, "", "", "", &layout)) {
+    if (!desktop_fullscreen_layout_create(body, canvas, NULL, &layout)) {
         return;
     }
-
-    desktop_fullscreen_layout_remove_page_header(&layout);
 
     s_terminal = desktop_fullscreen_layout_create_panel(
         layout.content, C_SYSTEM, 69, 16, LV_FLEX_FLOW_COLUMN);
@@ -289,12 +408,18 @@ void app_serial_ui_build(lv_obj_t *body, lv_obj_t *screen, app_serial_toast_cb_t
     s_log = lv_obj_create(s_terminal);
     lv_obj_remove_style_all(s_log);
     lv_obj_set_width(s_log, LV_PCT(100));
-    lv_obj_set_height(s_log, 24);
+    lv_obj_set_height(s_log, LV_SIZE_CONTENT);
+    lv_obj_set_style_min_height(s_log, 24, 0);
+    lv_obj_set_flex_flow(s_log, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(s_log, 4, 0);
+    lv_obj_set_style_pad_bottom(s_log, 4, 0);
     lv_obj_clear_flag(s_log, LV_OBJ_FLAG_SCROLLABLE);
 
     lv_obj_t *controls = desktop_fullscreen_layout_create_panel(
-        layout.content, colors.canvas, 30, 0, LV_FLEX_FLOW_COLUMN);
+        layout.content, canvas, 30, 0, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_row(controls, 10, 0);
+    lv_obj_add_flag(controls, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scroll_dir(controls, LV_DIR_VER);
     s_input = lv_textarea_create(controls);
     style_surface(s_input, C_SURFACE, 10);
     if (DESKTOP_THEME_TECH) {
@@ -324,6 +449,13 @@ void app_serial_ui_build(lv_obj_t *body, lv_obj_t *screen, app_serial_toast_cb_t
                                  C_ACCENT_SOFT, serial_command_cb,
                                  (void *)(uintptr_t)SERIAL_COMMAND_SEND);
     lv_obj_set_width(send, LV_PCT(100));
+    int tx;
+    int rx;
+    if (serial_terminal_get_pins(&tx, &rx)) {
+        lv_obj_t *pins = make_button(controls, L(DESKTOP_TEXT_SERIAL_PINS), 0, 0, 1, 48,
+                                     C_MUTED, pin_page_open, NULL);
+        lv_obj_set_width(pins, LV_PCT(100));
+    }
     lv_obj_t *status = make_button(controls, L(DESKTOP_TEXT_APP_STATUS), 0, 0, 1, 48,
                                    C_MUTED, serial_command_cb,
                                    (void *)(uintptr_t)SERIAL_COMMAND_STATUS);

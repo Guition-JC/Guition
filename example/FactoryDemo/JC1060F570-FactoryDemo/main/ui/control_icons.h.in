@@ -1,0 +1,13 @@
+#pragma once
+
+#include "lvgl.h"
+
+#define EMBEDDED_IMAGE(descriptor, symbol, bytes)              \
+    extern const uint8_t _binary_##symbol##_start[];            \
+    static const lv_image_dsc_t descriptor = {                  \
+        .header.magic = LV_IMAGE_HEADER_MAGIC,                  \
+        .data_size = (bytes),                                   \
+        .data = _binary_##symbol##_start,                       \
+    };
+@control_icons@
+#undef EMBEDDED_IMAGE

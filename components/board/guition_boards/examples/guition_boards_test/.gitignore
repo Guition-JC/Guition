@@ -1,0 +1,13 @@
+!docs/
+!docs/**
+!tests/
+!tests/**
+!tools/
+!tools/**
+/build*/
+/managed_components/
+/components/gen_bmgr_codes/
+/sdkconfig*
+!sdkconfig.defaults
+/dependencies.lock
+__pycache__/

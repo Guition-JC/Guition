@@ -36,6 +36,7 @@
 #define ETHERNET_VIEW_INTERVAL_DEFAULT "3"
 
 static lv_obj_t *s_parent;
+static lv_obj_t *s_autostart_switch;
 static lv_obj_t *s_link_value;
 static lv_obj_t *s_ip_value;
 static lv_obj_t *s_netmask_value;
@@ -223,8 +224,15 @@ static void update_network(const ethernet_service_status_t *status, esp_err_t re
     const bool link_up = available && status->link_up;
     const bool ip_valid = link_up && status->ip_valid;
 
+    const bool configured = ret == ESP_OK && status->configured;
+    lv_obj_set_state(s_autostart_switch, LV_STATE_DISABLED, !configured);
+    if (configured) {
+        lv_obj_set_state(s_autostart_switch, LV_STATE_CHECKED, status->autostart);
+    }
     if (!available) {
-        set_value(s_link_value, L(DESKTOP_TEXT_ETHERNET_UNAVAILABLE), C_WARNING);
+        const bool disabled = configured && !status->enabled && !status->autostart;
+        set_value(s_link_value, disabled ? L(DESKTOP_TEXT_SETTINGS_SLEEP_OFF)
+                                         : L(DESKTOP_TEXT_ETHERNET_UNAVAILABLE), C_WARNING);
         set_value(s_ip_value, L(DESKTOP_TEXT_ETHERNET_IP_UNAVAILABLE), C_WARNING);
         set_value(s_netmask_value, L(DESKTOP_TEXT_ETHERNET_NETMASK_UNAVAILABLE), C_WARNING);
         set_value(s_gateway_value, L(DESKTOP_TEXT_ETHERNET_GATEWAY_UNAVAILABLE), C_WARNING);
@@ -373,6 +381,23 @@ static void field_cb(lv_event_t *event)
         lv_keyboard_set_textarea(s_keyboard, lv_event_get_target_obj(event));
         lv_obj_remove_flag(s_keyboard, LV_OBJ_FLAG_HIDDEN);
         lv_obj_move_foreground(s_keyboard);
+    }
+}
+
+static void autostart_cb(lv_event_t *event)
+{
+    lv_obj_t *sw = lv_event_get_target_obj(event);
+    const bool enabled = lv_obj_has_state(sw, LV_STATE_CHECKED);
+    const esp_err_t ret = ethernet_service_set_autostart(enabled);
+    if (ret != ESP_OK) {
+        ethernet_service_status_t status;
+        const bool saved = ethernet_service_get_status(&status) == ESP_OK ?
+                           status.autostart : !enabled;
+        lv_obj_set_state(sw, LV_STATE_CHECKED, saved);
+        ESP_LOGW("app_ethernet_view", "Ethernet autostart change failed: %s", esp_err_to_name(ret));
+        if (s_toast != NULL) {
+            s_toast(esp_err_to_name(ret));
+        }
     }
 }
 
@@ -697,6 +722,7 @@ void app_ethernet_view_cleanup(void)
                  esp_err_to_name(ret));
     }
     s_parent = NULL;
+    s_autostart_switch = NULL;
     s_link_value = NULL;
     s_ip_value = NULL;
     s_netmask_value = NULL;
@@ -736,24 +762,28 @@ void app_ethernet_view_build(lv_obj_t *parent, app_ethernet_toast_cb_t toast_cb)
     s_generation_capture_pending = false;
     s_stop_requested = false;
 
-    const desktop_fullscreen_layout_colors_t colors = {
-        .canvas = DESKTOP_THEME_COLOR(0xDCE8F5, MONITOR_SCREEN),
-        .surface = C_SURFACE,
-        .ink = C_INK,
-        .ink_muted = C_INK_MUTED,
-    };
+    const lv_color_t canvas = DESKTOP_THEME_COLOR(0xDCE8F5, MONITOR_SCREEN);
     desktop_fullscreen_layout_t layout;
-    if (!desktop_fullscreen_layout_create(parent, &colors, "", "", "", &layout)) {
+    if (!desktop_fullscreen_layout_create(parent, canvas, NULL, &layout)) {
         return;
     }
 
-    desktop_fullscreen_layout_remove_page_header(&layout);
-
     lv_obj_t *network = desktop_fullscreen_layout_create_panel(
-        layout.content, colors.canvas, 42, 0, LV_FLEX_FLOW_COLUMN);
+        layout.content, canvas, 42, 0, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_row(network, 8, 0);
+    lv_obj_t *startup = make_card(network, 0, 0, 1, 48);
+    lv_obj_set_width(startup, LV_PCT(100));
+    lv_obj_set_style_pad_hor(startup, 14, 0);
+    lv_obj_align(make_label(startup, L(DESKTOP_TEXT_ETHERNET_AUTOSTART), C_INK, 0, 0),
+                 LV_ALIGN_LEFT_MID, 0, 0);
+    s_autostart_switch = lv_switch_create(startup);
+    lv_obj_set_size(s_autostart_switch, 52, 28);
+    lv_obj_align(s_autostart_switch, LV_ALIGN_RIGHT_MID, 0, 0);
+    lv_obj_set_style_bg_color(s_autostart_switch, C_ACCENT, LV_PART_INDICATOR | LV_STATE_CHECKED);
+    lv_obj_add_event_cb(s_autostart_switch, autostart_cb, LV_EVENT_VALUE_CHANGED, NULL);
+
     lv_obj_t *values = lv_obj_create(network);
-    style_plain(values, colors.canvas, 0);
+    style_plain(values, canvas, 0);
     lv_obj_set_width(values, LV_PCT(100));
     lv_obj_set_flex_grow(values, 1);
     lv_obj_set_flex_flow(values, LV_FLEX_FLOW_ROW_WRAP);

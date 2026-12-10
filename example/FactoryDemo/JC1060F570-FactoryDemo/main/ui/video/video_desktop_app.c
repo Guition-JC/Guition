@@ -5,6 +5,34 @@
 #include "music_player_service.h"
 
 static desktop_app_close_work_t s_video_close_work;
+static atomic_bool s_starting;
+static esp_err_t s_music_result;
+static esp_err_t s_video_result;
+
+static void start_video_service(void *context)
+{
+    (void)context;
+    s_music_result = music_player_service_return_home();
+    s_video_result = video_player_service_enter();
+    atomic_store_explicit(&s_starting, false, memory_order_release);
+    vTaskDelete(NULL);
+}
+
+/* Called by the view on the LVGL task until the catalog is available. */
+static bool poll_startup(app_video_player_view_toast_cb_t toast)
+{
+    if (atomic_load_explicit(&s_starting, memory_order_acquire)) {
+        return false;
+    }
+    if (toast != NULL && s_music_result != ESP_OK && s_music_result != ESP_ERR_INVALID_STATE) {
+        toast(desktop_language_lookup(DESKTOP_TEXT_MUSIC_UNAVAILABLE));
+    }
+    if (toast != NULL && s_video_result != ESP_OK && s_video_result != ESP_ERR_NOT_FOUND) {
+        toast(desktop_language_lookup(s_video_result == ESP_ERR_NO_MEM ?
+                                     DESKTOP_TEXT_VIDEO_NO_MEMORY : DESKTOP_TEXT_VIDEO_ERROR));
+    }
+    return true;
+}
 
 static void stop_video_service(void *context)
 {
@@ -14,21 +42,25 @@ static void stop_video_service(void *context)
 
 static bool prepare_video_close(void)
 {
+    if (atomic_load_explicit(&s_starting, memory_order_acquire)) {
+        return false;
+    }
     return desktop_app_close_work_poll(&s_video_close_work, stop_video_service, NULL) &&
            !video_player_service_is_entered();
 }
 
 static bool open_app(const desktop_app_host_t *host)
 {
-    const esp_err_t music_result = music_player_service_return_home();
-    if (music_result != ESP_OK && music_result != ESP_ERR_INVALID_STATE) {
-        host->show_toast(desktop_language_lookup(DESKTOP_TEXT_MUSIC_UNAVAILABLE));
+    atomic_store_explicit(&s_starting, true, memory_order_relaxed);
+    if (!app_video_player_view_build(host->body, host->show_toast, poll_startup)) {
+        atomic_store_explicit(&s_starting, false, memory_order_release);
+        return false;
     }
-    const esp_err_t video_result = video_player_service_enter();
-    if (video_result != ESP_OK && video_result != ESP_ERR_NOT_FOUND) {
-        host->show_toast(desktop_language_lookup(DESKTOP_TEXT_VIDEO_ERROR));
+    if (xTaskCreate(start_video_service, "video_open", 5120, NULL, tskIDLE_PRIORITY, NULL) != pdPASS) {
+        s_music_result = ESP_OK;
+        s_video_result = ESP_ERR_NO_MEM;
+        atomic_store_explicit(&s_starting, false, memory_order_release);
     }
-    app_video_player_view_build(host->body, host->show_toast);
     return true;
 }
 

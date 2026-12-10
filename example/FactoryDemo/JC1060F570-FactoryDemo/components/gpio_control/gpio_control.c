@@ -3,6 +3,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include "board_capabilities.h"
+#include "serial_terminal.h"
 #include "driver/gpio.h"
 #include "driver/ledc.h"
 
@@ -14,6 +15,8 @@ static bool known[PIN_COUNT];
 static bool initialized;
 static bool timer_owned;
 static int pwm_index = -1;
+static int uart_tx_pin = -1;
+static int uart_rx_pin = -1;
 
 static int pin_index(int pin)
 {
@@ -29,6 +32,7 @@ static esp_err_t validate(int pin, int *index)
     *index = pin_index(pin);
     if (*index < 0) return ESP_ERR_INVALID_ARG;
     if (!initialized) return ESP_ERR_INVALID_STATE;
+    if (pin == uart_tx_pin || pin == uart_rx_pin) return ESP_ERR_NOT_SUPPORTED;
     return ESP_OK;
 }
 
@@ -73,7 +77,12 @@ esp_err_t gpio_control_init(void)
     if (initialized) return ESP_OK;
     esp_err_t err = gpio_control_cleanup();
     if (err != ESP_OK) return err;
+    /* UART settings can only be changed after this app closes. */
+    if (!serial_terminal_get_pins(&uart_tx_pin, &uart_rx_pin)) {
+        uart_tx_pin = uart_rx_pin = -1;
+    }
     for (size_t i = 0; i < PIN_COUNT; ++i) {
+        if (pins[i] == uart_tx_pin || pins[i] == uart_rx_pin) continue;
         err = configure(i, GPIO_CONTROL_INPUT);
         if (err != ESP_OK) {
             gpio_control_cleanup();

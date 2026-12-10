@@ -26,5 +26,6 @@ DESKTOP_APP_REGISTER(album) = {
     .order = 13,
     .full_bleed = true,
     .open = open_app,
+    .prepare_close = app_photo_view_prepare_close,
     .close = app_photo_view_cleanup,
 };

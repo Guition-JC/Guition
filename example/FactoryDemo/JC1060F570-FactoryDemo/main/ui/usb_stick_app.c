@@ -2,6 +2,7 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "desktop_font.h"
 #include "desktop_fullscreen_layout.h"
@@ -115,6 +116,7 @@ static lv_obj_t *make_button(lv_obj_t *parent, const char *text,
 {
     lv_obj_t *button = lv_button_create(parent);
     style_plain(button, C_MUTED, 12);
+    lv_obj_set_style_opa(button, LV_OPA_40, LV_STATE_DISABLED);
     desktop_theme_outline(button, C_DIVIDER);
     lv_obj_set_style_bg_color(button, C_ACCENT_SOFT, LV_STATE_PRESSED);
     lv_obj_set_style_border_color(button, C_ACCENT, LV_STATE_FOCUSED);
@@ -131,13 +133,7 @@ static lv_obj_t *make_button(lv_obj_t *parent, const char *text,
 static void set_enabled(lv_obj_t *button, intent_binding_t *binding, bool enabled)
 {
     binding->enabled = enabled;
-    if (enabled) {
-        lv_obj_remove_state(button, LV_STATE_DISABLED);
-        lv_obj_set_style_opa(button, LV_OPA_COVER, 0);
-    } else {
-        lv_obj_add_state(button, LV_STATE_DISABLED);
-        lv_obj_set_style_opa(button, LV_OPA_40, 0);
-    }
+    lv_obj_set_state(button, LV_STATE_DISABLED, !enabled);
 }
 
 static void detach_intent_callbacks(usb_stick_app_t *app)
@@ -182,18 +178,11 @@ static bool build_page(usb_stick_app_t *app, lv_obj_t *parent)
         return false;
     }
     lv_obj_add_event_cb(app->root, root_deleted, LV_EVENT_DELETE, app);
-    const desktop_fullscreen_layout_colors_t colors = {
-        .canvas = C_CANVAS,
-        .surface = C_SURFACE,
-        .ink = C_INK,
-        .ink_muted = C_INK_MUTED,
-    };
     desktop_fullscreen_layout_t layout;
-    if (!desktop_fullscreen_layout_create(app->root, &colors, "", "", "", &layout)) {
+    if (!desktop_fullscreen_layout_create(app->root, C_CANVAS, NULL, &layout)) {
         return false;
     }
 
-    desktop_fullscreen_layout_remove_page_header(&layout);
     const lv_font_t *font = desktop_font_get_primary();
     if (font != NULL) {
         lv_obj_set_style_text_font(app->root, font, 0);
@@ -326,6 +315,13 @@ usb_stick_app_t *usb_stick_app_create(lv_obj_t *parent,
     return app;
 }
 
+static void update_label(lv_obj_t *label, const char *text)
+{
+    if (strcmp(lv_label_get_text(label), text) != 0) {
+        lv_label_set_text(label, text);
+    }
+}
+
 /**
  * @brief Apply a current-generation snapshot to page labels and enabled actions.
  * @param app Page context.
@@ -338,6 +334,7 @@ bool usb_stick_app_render(usb_stick_app_t *app, const usb_stick_ui_view_model_t 
         !valid_state(model->state) || (app->has_generation && model->generation < app->generation)) {
         return false;
     }
+    const bool role_changed = !app->has_generation || app->role != model->role;
     app->generation = model->generation;
     app->role = model->role;
     app->has_generation = true;
@@ -346,7 +343,7 @@ bool usb_stick_app_render(usb_stick_app_t *app, const usb_stick_ui_view_model_t 
                    role_text(model->role), state_text(model->state),
                    model->media_mounted ? "MOUNTED" : "NOT MOUNTED",
                    model->operation_busy ? "BUSY" : "IDLE");
-    lv_label_set_text(app->summary_label, summary);
+    update_label(app->summary_label, summary);
     char status[192];
     if (model->storage_info != NULL && model->storage_info[0] != '\0') {
         (void)snprintf(status, sizeof(status), "%s | %s",
@@ -354,17 +351,21 @@ bool usb_stick_app_render(usb_stick_app_t *app, const usb_stick_ui_view_model_t 
     } else {
         (void)snprintf(status, sizeof(status), "%s", text_or(model->status, "No status"));
     }
-    lv_label_set_text(app->status_label, status);
-    lv_obj_set_style_text_color(app->status_label,
-        model->state == USB_STICK_UI_STATE_FAILED ? C_DANGER : C_SUCCESS, 0);
-    lv_label_set_text(app->error_label, text_or(model->error, "None"));
-    lv_obj_set_style_text_color(app->error_label,
-        model->error != NULL && model->error[0] != '\0' ? C_DANGER : C_INK_MUTED, 0);
+    update_label(app->status_label, status);
+    const lv_color_t status_color = model->state == USB_STICK_UI_STATE_FAILED ? C_DANGER : C_SUCCESS;
+    if (!lv_color_eq(lv_obj_get_style_text_color(app->status_label, LV_PART_MAIN), status_color)) {
+        lv_obj_set_style_text_color(app->status_label, status_color, 0);
+    }
+    update_label(app->error_label, text_or(model->error, "None"));
+    const lv_color_t error_color = model->error != NULL && model->error[0] != '\0' ? C_DANGER : C_INK_MUTED;
+    if (!lv_color_eq(lv_obj_get_style_text_color(app->error_label, LV_PART_MAIN), error_color)) {
+        lv_obj_set_style_text_color(app->error_label, error_color, 0);
+    }
     const bool blocked = model->blocking_reason != NULL && model->blocking_reason[0] != '\0';
     if (blocked) {
         char reason[192];
         (void)snprintf(reason, sizeof(reason), "CLOSE blocked: %s", model->blocking_reason);
-        lv_label_set_text(app->blocking_label, reason);
+        update_label(app->blocking_label, reason);
         lv_obj_remove_flag(app->blocking_panel, LV_OBJ_FLAG_HIDDEN);
     } else {
         lv_obj_add_flag(app->blocking_panel, LV_OBJ_FLAG_HIDDEN);
@@ -380,24 +381,26 @@ bool usb_stick_app_render(usb_stick_app_t *app, const usb_stick_ui_view_model_t 
     } else if (model->state == USB_STICK_UI_STATE_FAILED) {
         guidance = "Resolve the error, then press STOP before ejecting the USB Stick.";
     }
-    lv_label_set_text(app->guidance_label, guidance);
+    update_label(app->guidance_label, guidance);
     const bool idle = model->state == USB_STICK_UI_STATE_IDLE && !model->operation_busy;
     set_enabled(app->role_buttons[0], &app->bindings[USB_STICK_UI_INTENT_SELECT_DEVICE],
                 idle && model->permissions.select_device);
     set_enabled(app->role_buttons[1], &app->bindings[USB_STICK_UI_INTENT_SELECT_HOST],
                 idle && model->permissions.select_host);
-    const bool device_selected = model->role == USB_STICK_UI_ROLE_DEVICE;
-    const bool host_selected = model->role == USB_STICK_UI_ROLE_HOST;
-    const lv_color_t selected_bg = DESKTOP_THEME_VALUE(C_ACCENT, C_ACCENT_SOFT);
-    const lv_color_t selected_text = DESKTOP_THEME_VALUE(C_SURFACE, C_ACCENT);
-    lv_obj_set_style_bg_color(app->role_buttons[0], device_selected ? selected_bg : C_MUTED, 0);
-    lv_obj_set_style_bg_color(app->role_buttons[1], host_selected ? selected_bg : C_MUTED, 0);
-    if (DESKTOP_THEME_TECH) {
-        lv_obj_set_style_outline_color(app->role_buttons[0], device_selected ? C_ACCENT : C_DIVIDER, 0);
-        lv_obj_set_style_outline_color(app->role_buttons[1], host_selected ? C_ACCENT : C_DIVIDER, 0);
+    if (role_changed) {
+        const bool device_selected = model->role == USB_STICK_UI_ROLE_DEVICE;
+        const bool host_selected = model->role == USB_STICK_UI_ROLE_HOST;
+        const lv_color_t selected_bg = DESKTOP_THEME_VALUE(C_ACCENT, C_ACCENT_SOFT);
+        const lv_color_t selected_text = DESKTOP_THEME_VALUE(C_SURFACE, C_ACCENT);
+        lv_obj_set_style_bg_color(app->role_buttons[0], device_selected ? selected_bg : C_MUTED, 0);
+        lv_obj_set_style_bg_color(app->role_buttons[1], host_selected ? selected_bg : C_MUTED, 0);
+        if (DESKTOP_THEME_TECH) {
+            lv_obj_set_style_outline_color(app->role_buttons[0], device_selected ? C_ACCENT : C_DIVIDER, 0);
+            lv_obj_set_style_outline_color(app->role_buttons[1], host_selected ? C_ACCENT : C_DIVIDER, 0);
+        }
+        lv_obj_set_style_text_color(app->role_labels[0], device_selected ? selected_text : C_INK, 0);
+        lv_obj_set_style_text_color(app->role_labels[1], host_selected ? selected_text : C_INK, 0);
     }
-    lv_obj_set_style_text_color(app->role_labels[0], device_selected ? selected_text : C_INK, 0);
-    lv_obj_set_style_text_color(app->role_labels[1], host_selected ? selected_text : C_INK, 0);
     const bool host_io_idle = model->state == USB_STICK_UI_STATE_ACTIVE &&
                               model->role == USB_STICK_UI_ROLE_HOST && model->media_mounted && !model->operation_busy;
     const bool can_stop = model->permissions.stop &&

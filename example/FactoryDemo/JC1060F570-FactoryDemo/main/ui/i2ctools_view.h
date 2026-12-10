@@ -13,7 +13,7 @@ extern "C" {
  */
 void i2ctools_view_build(lv_obj_t *parent, lv_obj_t *full_screen);
 
-/** @brief Request scan cancellation; return true once the backend can be released. */
+/** @brief Request scan or dump cancellation; return true once the backend can be released. */
 bool i2ctools_view_prepare_close(void);
 
 /**

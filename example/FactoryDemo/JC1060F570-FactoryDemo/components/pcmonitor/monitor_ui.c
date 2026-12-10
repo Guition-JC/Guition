@@ -80,8 +80,11 @@ static lv_obj_t *text_at(lv_obj_t *parent, int x, int y, int w, int h, const cha
     lv_label_set_text(label, text ? text : "—");
     int label_height = font->line_height;
     if (wrap) {
-        lv_obj_update_layout(label);
-        label_height = lv_obj_get_height(label);
+        lv_point_t size;
+        lv_text_get_size(&size, text ? text : "—", font,
+                         lv_obj_get_style_text_letter_space(label, 0),
+                         lv_obj_get_style_text_line_space(label, 0), w, LV_TEXT_FLAG_NONE);
+        label_height = size.y;
     }
     if (label_height > h) {
         lv_label_set_long_mode(label, LV_LABEL_LONG_MODE_DOTS);
@@ -275,13 +278,10 @@ static void format_bytes(double value, bool rate, char *number, size_t capacity,
 
 static int text_width(lv_obj_t *parent, const char *text, const lv_font_t *font)
 {
-    lv_obj_t *label = lv_label_create(parent);
-    lv_obj_set_style_text_font(label, font, 0);
-    lv_obj_set_width(label, LV_SIZE_CONTENT);
-    lv_label_set_text_static(label, text);
-    int width = lv_obj_get_self_width(label);
-    lv_obj_delete(label);
-    return width;
+    lv_point_t size;
+    lv_text_get_size(&size, text, font, lv_obj_get_style_text_letter_space(parent, 0),
+                     lv_obj_get_style_text_line_space(parent, 0), LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    return size.x;
 }
 
 static void reading(lv_obj_t *parent, int x, int y, int w, int h, const char *number,
@@ -982,7 +982,7 @@ static void root_deleted(lv_event_t *event)
 }
 
 static MonitorUi *create(lv_obj_t *screen, MonitorSelectionChanged on_selection, void *context,
-                         bool standby, bool chinese, const lv_font_t *text)
+                         bool standby, bool chinese, const lv_font_t *text, const MonitorSnapshot *initial)
 {
     lv_obj_update_layout(screen);
     int width = lv_obj_get_width(screen);
@@ -1014,18 +1014,24 @@ static MonitorUi *create(lv_obj_t *screen, MonitorSelectionChanged on_selection,
         ui->nav = box(ui->root, 0, height - NAV_H, width, NAV_H, MONITOR_PANEL);
         render_nav(ui);
     }
-    redraw(ui);
+    if (initial) monitor_ui_set_snapshot(ui, initial);
+    else redraw(ui);
     return ui;
 }
 
 MonitorUi *monitor_ui_create(lv_obj_t *screen, MonitorSelectionChanged on_selection, void *context)
 {
-    return create(screen, on_selection, context, false, monitor_chinese, s_default_font);
+    return create(screen, on_selection, context, false, monitor_chinese, s_default_font, NULL);
+}
+
+MonitorUi *monitor_ui_create_with_snapshot(lv_obj_t *screen, const MonitorSnapshot *snapshot)
+{
+    return create(screen, NULL, NULL, false, monitor_chinese, s_default_font, snapshot);
 }
 
 MonitorUi *monitor_ui_create_standby(lv_obj_t *screen, bool chinese, const lv_font_t *text)
 {
-    return create(screen, NULL, NULL, true, chinese, text);
+    return create(screen, NULL, NULL, true, chinese, text, NULL);
 }
 
 void monitor_ui_destroy(MonitorUi *ui)

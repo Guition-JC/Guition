@@ -131,8 +131,8 @@ devices:
       touch_config:
         x_max: 1024
         y_max: 600
-        rst_gpio_num: -1
-        int_gpio_num: -1
+        rst_gpio_num: -1 # TP RST: GPIO60; use this GPIO for hardware reset.
+        int_gpio_num: -1 # TP INT: no GPIO recorded; a wired interrupt GPIO is required for interrupts.
         levels:
           reset: 0
           interrupt: 0
@@ -143,3 +143,13 @@ devices:
     peripherals:
       - name: i2c_master
         i2c_addr: [0xBA, 0x28]  # GT911 8-bit I2C address, from 7-bit 0x5D/0x14
+
+  - name: button_boot
+    type: button
+    sub_type: gpio
+    config:
+      active_level: 0
+      enable_power_save: false
+      disable_pull: false
+    peripherals:
+      - gpio_name: gpio_boot

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.0
+
+- Add the `jc3636f318` ESP32-S31 board definition with a 360×360 ST77916 QSPI display, CST816S touch, ES8389 audio, 4-bit SDMMC, a rotary encoder and a 12-pixel WS2812 strip. Hardware verification is pending.
+- Add the `guition_boards_test` example with English and Chinese instructions. The menu exposes the selected board’s display, touch, audio, SD card, BOOT button, LED strip and rotary encoder tests. Boards configured without touch run the tests automatically.
+- Add BOOT button definitions on boards with an available BOOT GPIO. Add rotary encoder definitions for `jc3636f118`, `jc3636k518` and `jc3636k718`, and a WS2812 strip definition for `jc3636k718`.
+- Add continuous DAC output peripherals on `esp32_2432s024`, `esp32_2432s028`, `esp32_2432s032`, `esp32_3248s035` and `jc2432w328`. Add I2S playback on `esp32_8048s050`, `esp32_8048s070`, `jc3248w535`, `jc4827w543` and `jc8048w550`.
+- Configure the active-high speaker amplifier on GPIO50 for `jc3636f118`. Mirror both display and touch axes on `jc3636k718`.
+
 ## 0.2.4
 
 - Fix abnormal display output on `esp32_8048s070` by correcting the RGB LCD sync timings: horizontal pulse width/back porch/front porch to 30/16/210 and vertical pulse width/back porch/front porch to 13/10/22.

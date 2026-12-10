@@ -8,6 +8,9 @@
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "driver/uart.h"
+#include "driver/gpio.h"
+#include "esp_private/esp_gpio_reserve.h"
+#include "nvs.h"
 #include "esp_attr.h"
 #include "esp_log.h"
 #include "sdkconfig.h"
@@ -35,6 +38,91 @@ static unsigned int s_history_revision;
 static SemaphoreHandle_t s_history_mutex;
 static StaticSemaphore_t s_history_mutex_storage;
 static bool s_ready;
+typedef struct {
+    int8_t tx;
+    int8_t rx;
+} terminal_pins_t;
+
+static terminal_pins_t s_pins = {CONFIG_FACTORY_UART_TX_GPIO, CONFIG_FACTORY_UART_RX_GPIO};
+
+bool serial_terminal_get_pins(int *tx, int *rx)
+{
+    if (!s_ready || FACTORY_BOARD_UART_PORT != UART_NUM_1 || tx == NULL || rx == NULL) {
+        return false;
+    }
+    *tx = s_pins.tx;
+    *rx = s_pins.rx;
+    return true;
+}
+
+bool serial_terminal_pin_available(serial_terminal_direction_t direction, int pin)
+{
+    if (pin == UART_PIN_NO_CHANGE) {
+        return pin == (direction == SERIAL_TERMINAL_DIRECTION_TX ? s_pins.tx : s_pins.rx);
+    }
+    if (direction == SERIAL_TERMINAL_DIRECTION_TX ? !GPIO_IS_VALID_OUTPUT_GPIO(pin) : !GPIO_IS_VALID_GPIO(pin)) {
+        return false;
+    }
+    return (s_ready && (pin == s_pins.tx || pin == s_pins.rx)) || !esp_gpio_is_reserved(UINT64_C(1) << pin);
+}
+
+static void restore_pins(void)
+{
+    nvs_handle_t handle;
+    if (FACTORY_BOARD_UART_PORT != UART_NUM_1 || nvs_open("uart1", NVS_READONLY, &handle) != ESP_OK) {
+        return;
+    }
+    terminal_pins_t saved;
+    size_t size = sizeof(saved);
+    if (nvs_get_blob(handle, "pins", &saved, &size) == ESP_OK && size == sizeof(saved) &&
+        (saved.tx < 0 || saved.tx != saved.rx) &&
+        serial_terminal_pin_available(SERIAL_TERMINAL_DIRECTION_TX, saved.tx) &&
+        serial_terminal_pin_available(SERIAL_TERMINAL_DIRECTION_RX, saved.rx)) {
+        s_pins = saved;
+    }
+    nvs_close(handle);
+}
+
+static esp_err_t store_pins(nvs_handle_t handle, terminal_pins_t pins)
+{
+    esp_err_t err = nvs_set_blob(handle, "pins", &pins, sizeof(pins));
+    return err == ESP_OK ? nvs_commit(handle) : err;
+}
+
+esp_err_t serial_terminal_set_pins(int tx, int rx)
+{
+    if (!s_ready || FACTORY_BOARD_UART_PORT != UART_NUM_1) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    if (tx == s_pins.tx && rx == s_pins.rx) {
+        return ESP_OK;
+    }
+    if ((tx >= 0 && tx == rx) || !serial_terminal_pin_available(SERIAL_TERMINAL_DIRECTION_TX, tx) ||
+        !serial_terminal_pin_available(SERIAL_TERMINAL_DIRECTION_RX, rx)) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    esp_err_t err = uart_wait_tx_done(UART_NUM_1, 0);
+    if (err != ESP_OK) {
+        return err;
+    }
+    nvs_handle_t handle;
+    err = nvs_open("uart1", NVS_READWRITE, &handle);
+    if (err != ESP_OK) {
+        return err;
+    }
+    terminal_pins_t pins = {.tx = tx, .rx = rx};
+    err = store_pins(handle, pins);
+    if (err == ESP_OK) {
+        err = uart_set_pin(UART_NUM_1, tx, rx, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE);
+        if (err == ESP_OK) {
+            s_pins = pins;
+        } else if (store_pins(handle, s_pins) != ESP_OK) {
+            ESP_LOGE(TAG, "Could not restore previous UART1 pins in NVS");
+        }
+    }
+    nvs_close(handle);
+    return err;
+}
 
 static void history_push(serial_terminal_direction_t direction, const char *text, size_t length)
 {
@@ -133,8 +221,8 @@ esp_err_t serial_terminal_init(void)
         s_history_mutex = NULL;
         return err;
     }
-    err = uart_set_pin(FACTORY_BOARD_UART_PORT, FACTORY_BOARD_UART_TX_GPIO,
-                       FACTORY_BOARD_UART_RX_GPIO, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE);
+    restore_pins();
+    err = uart_set_pin(FACTORY_BOARD_UART_PORT, s_pins.tx, s_pins.rx, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE);
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "uart_set_pin failed: %s", esp_err_to_name(err));
         uart_driver_delete(FACTORY_BOARD_UART_PORT);
@@ -152,7 +240,7 @@ esp_err_t serial_terminal_init(void)
     s_ready = true;
     ESP_LOGI(TAG, "UART%d ready at %d baud, TX=%d RX=%d",
              FACTORY_BOARD_UART_PORT, CONFIG_FACTORY_UART_BAUD_RATE,
-             FACTORY_BOARD_UART_TX_GPIO, FACTORY_BOARD_UART_RX_GPIO);
+             s_pins.tx, s_pins.rx);
     return ESP_OK;
 }
 
@@ -252,6 +340,21 @@ esp_err_t serial_terminal_init(void)
 bool serial_terminal_is_ready(void)
 {
     return false;
+}
+
+bool serial_terminal_get_pins(int *tx, int *rx)
+{
+    return false;
+}
+
+bool serial_terminal_pin_available(serial_terminal_direction_t direction, int pin)
+{
+    return false;
+}
+
+esp_err_t serial_terminal_set_pins(int tx, int rx)
+{
+    return ESP_ERR_NOT_SUPPORTED;
 }
 
 esp_err_t serial_terminal_send(const char *text)

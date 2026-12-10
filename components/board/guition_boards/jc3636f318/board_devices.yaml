@@ -1,0 +1,187 @@
+# JC3636F318 board configuration; hardware unverified.
+devices:
+  - name: audio_dac
+    type: audio_codec
+    chip: es8389
+    config:
+      adc_enabled: false
+      dac_enabled: true
+      sys_cfg:
+        is_master: false
+        no_mclk: true
+      dac_cfg:
+        ref_enable: false
+    peripherals:
+      - i2s_name: i2s_audio_out
+      - i2c_name: i2c_codec
+        address: 0x20  # ES8389 default 8-bit control address (7-bit: 0x10).
+        frequency: 400000
+      - pa_name: gpio_pa_control
+        active_level: 1
+
+  - name: audio_adc
+    type: audio_codec
+    chip: es8389
+    config:
+      adc_enabled: true
+      dac_enabled: false
+      sys_cfg:
+        is_master: false
+        no_mclk: true
+    peripherals:
+      - i2s_name: i2s_audio_in
+      - i2c_name: i2c_codec
+        address: 0x20
+        frequency: 400000
+
+  # LCD TE is wired to GPIO19; TE synchronization is not configured.
+  - name: display_lcd
+    type: display_lcd
+    version: 1.0.0
+    sub_type: spi
+    chip: st77916
+    config:
+      x_max: 360
+      y_max: 360
+      swap_xy: false
+      mirror_x: false
+      mirror_y: false
+      invert_color: true
+      need_reset: true
+      frame_format: RGB565_BE
+      io_spi_config:
+        cs_gpio_num: 13
+        dc_gpio_num: -1
+        spi_mode: 0
+        pclk_hz: 80000000
+        trans_queue_depth: 10
+        lcd_cmd_bits: 32
+        lcd_param_bits: 8
+        flags:
+          quad_mode: true
+      lcd_panel_config:
+        reset_gpio_num: 18
+        bits_per_pixel: 16
+        rgb_ele_order: LCD_RGB_ELEMENT_ORDER_RGB
+        data_endian: LCD_RGB_DATA_ENDIAN_BIG
+        flags:
+          reset_active_high: false
+    peripherals:
+      - spi_name: spi_display
+    dependencies:
+      espressif/esp_lcd_st77916: ==2.0.2
+
+  - name: lcd_touch
+    type: lcd_touch
+    sub_type: i2c
+    chip: cst816s
+    init_skip: true
+    config:
+      touch_config:
+        x_max: 360
+        y_max: 360
+        rst_gpio_num: -1  # TP RST: GPIO9 for hardware reset.
+        int_gpio_num: -1  # TP INT: GPIO8; set 8 to enable interrupts.
+        levels:
+          reset: 0
+          interrupt: 0
+        flags:
+          swap_xy: false
+          mirror_x: false
+          mirror_y: false
+      io_i2c_config:
+        scl_speed_hz: 400000
+        control_phase_bytes: 1
+        dc_bit_offset: 0
+        lcd_cmd_bits: 8
+        lcd_param_bits: 0
+        transaction_timeout_ms: 0
+        flags:
+          dc_low_on_data: false
+          disable_control_phase: true
+    peripherals:
+      - i2c_name: i2c_touch
+        i2c_addr: [0x2A]
+    dependencies:
+      espressif/esp_lcd_touch:
+        version: ==1.2.1
+        public: true
+      espressif/esp_lcd_touch_cst816s:
+        version: ==1.1.1~1
+        public: true
+        matches:
+          - if: $CONFIG{GUITION_TOUCH_CAPACITIVE} == True
+
+  - name: lcd_brightness
+    type: ledc_ctrl
+    config:
+      default_percent: 100
+    peripherals:
+      - ledc_name: ledc_backlight
+
+  - name: fs_sdcard
+    type: fs_fat
+    sub_type: sdmmc
+    config:
+      mount_point: "/sdcard"
+      vfs_config:
+        format_if_mount_failed: false
+        max_files: 5
+        allocation_unit_size: 16384
+      sub_config:
+        slot: SDMMC_HOST_SLOT_1
+        frequency: SDMMC_FREQ_DEFAULT
+        bus_width: 4
+        pins:
+          clk: 24
+          cmd: 25
+          d0: 20
+          d1: 21
+          d2: 22
+          d3: 23
+          d4: -1
+          d5: -1
+          d6: -1
+          d7: -1
+          cd: -1
+          wp: -1
+        ldo_chan_id: -1
+
+  # GPIO61 is WS2812 data. Free this pin before uncommenting both BOOT blocks.
+  # - name: button_boot
+  #   type: button
+  #   sub_type: gpio
+  #   config:
+  #     active_level: 0
+  #     enable_power_save: false
+  #     disable_pull: false
+  #   peripherals:
+  #     - gpio_name: gpio_boot
+
+
+  # WS2812E-1313 LED strip, 12 pixels on GPIO61.
+  - name: led_strip
+    type: led_strip
+    chip: ws2812
+    sub_type: rmt
+    config:
+      strip_gpio_num: 61
+      max_leds: 12
+      led_model: LED_MODEL_WS2812
+      color_component_format: LED_STRIP_COLOR_COMPONENT_FMT_GRB
+      invert_out: false
+      rmt:
+        clk_src: RMT_CLK_SRC_DEFAULT
+        resolution_hz: 10000000
+        mem_block_symbols: 0
+        with_dma: false
+
+  - name: knob
+    type: knob
+    sub_type: gpio
+    config:
+      gpio_encoder_a: 3
+      gpio_encoder_b: 2
+      default_direction: 0
+      enable_power_save: false
+      use_rtc: false

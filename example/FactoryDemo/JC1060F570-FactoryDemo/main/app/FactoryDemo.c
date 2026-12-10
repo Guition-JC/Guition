@@ -151,8 +151,6 @@ void app_main(void)
         ESP_LOGI(TAG, "Ethernet runtime disabled or not configured");
     } else if (ret != ESP_OK) {
         ESP_LOGW(TAG, "Ethernet runtime unavailable: %s", esp_err_to_name(ret));
-    } else {
-        ESP_LOGI(TAG, "Ethernet runtime startup scheduled asynchronously");
     }
 
     ret = serial_terminal_init();
@@ -177,6 +175,10 @@ void app_main(void)
         }
     }
 
+#if CONFIG_ESP_BOARD_JC8048F550
+    /* The boot frames and desktop construction share the LVGL display lock. */
+    desktop_boot_video_wait_for_end(DESKTOP_BOOT_VIDEO_TIMEOUT_MS);
+#endif
 #if CONFIG_BATTERY_MONITOR_ENABLED
     ret = battery_service_start();
     if (ret != ESP_OK) {
@@ -212,8 +214,10 @@ void app_main(void)
                       " ms; UI not created", lock_wait_ms);
     }
 
-    /** Finish boot playback and reveal the constructed desktop. */
-    desktop_boot_video_finish(DESKTOP_BOOT_VIDEO_TIMEOUT_MS);
+#if !CONFIG_ESP_BOARD_JC8048F550
+    desktop_boot_video_wait_for_end(DESKTOP_BOOT_VIDEO_TIMEOUT_MS);
+#endif
+    desktop_boot_video_finish();
 
     /** Initialize Wi-Fi after desktop construction and before Bluetooth restoration. */
     memory_monitor_report("before_wifi");

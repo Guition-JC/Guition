@@ -15,6 +15,9 @@ typedef void (*app_music_view_toast_cb_t)(const char *message);
  */
 void app_music_view_build(lv_obj_t *parent, app_music_view_toast_cb_t toast_cb);
 
+/** @brief 停止接受播放指令；在途指令执行完成后允许关闭音乐服务。 */
+bool app_music_view_prepare_close(void);
+
 /**
  * @brief 停止定时器和动画，使未完成的回调失效。
  */

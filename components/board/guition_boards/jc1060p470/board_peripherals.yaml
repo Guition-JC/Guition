@@ -96,3 +96,12 @@ peripherals:
         flags:
           allow_pd: 0
           backup_before_sleep: 0
+
+  - name: gpio_boot
+    type: gpio
+    config:
+      pin: 35
+      mode: GPIO_MODE_INPUT
+      pull_up: true
+      pull_down: false
+      intr_type: GPIO_INTR_DISABLE

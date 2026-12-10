@@ -1,5 +1,13 @@
 # SPDX-License-Identifier: MIT
 peripherals:
+  - name: gpio_pa_control
+    type: gpio
+    role: io
+    config:
+      pin: 50
+      mode: GPIO_MODE_OUTPUT
+      default_level: 0
+
   - name: i2s_audio_out
     type: i2s
     role: master
@@ -68,3 +76,12 @@ peripherals:
         scl: 10
         sda: 11
       enable_internal_pullup: true
+
+  - name: gpio_boot
+    type: gpio
+    config:
+      pin: 61
+      mode: GPIO_MODE_INPUT
+      pull_up: true
+      pull_down: false
+      intr_type: GPIO_INTR_DISABLE

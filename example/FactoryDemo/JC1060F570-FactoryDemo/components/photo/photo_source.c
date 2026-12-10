@@ -4,6 +4,7 @@
 #include "photo_source.h"
 
 #include <dirent.h>
+#include <errno.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -28,7 +29,14 @@ bool photo_source_scan(const char *posix_root, photo_source_list_t *list)
     }
 
     struct dirent *item = NULL;
-    while ((item = readdir(directory)) != NULL && list->count < PHOTO_SOURCE_MAX_DIR_ENTRIES) {
+    bool complete = true;
+    while (list->count < PHOTO_SOURCE_MAX_DIR_ENTRIES) {
+        errno = 0;
+        item = readdir(directory);
+        if (item == NULL) {
+            if (errno != 0) complete = false;
+            break;
+        }
         if (!photo_catalog_name_is_safe(item->d_name)) {
             continue;
         }
@@ -41,7 +49,11 @@ bool photo_source_scan(const char *posix_root, photo_source_list_t *list)
         }
 
         struct stat info;
-        if (stat(path, &info) != 0 || !S_ISREG(info.st_mode)) {
+        if (stat(path, &info) != 0) {
+            complete = false;
+            continue;
+        }
+        if (!S_ISREG(info.st_mode)) {
             continue;
         }
 
@@ -54,7 +66,7 @@ bool photo_source_scan(const char *posix_root, photo_source_list_t *list)
         list->count++;
     }
 
-    closedir(directory);
+    if (closedir(directory) != 0) complete = false;
     ESP_LOGI(TAG, "scanned %s: %u files", posix_root, (unsigned)list->count);
-    return true;
+    return complete;
 }
