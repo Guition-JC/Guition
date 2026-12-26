@@ -1,6 +1,4 @@
-/* SPDX-License-Identifier: MIT
- * Contribution scope is documented in NOTICE.
- */
+/* SPDX-License-Identifier: MIT */
 #pragma once
 
 #include "esp_lcd_touch.h"

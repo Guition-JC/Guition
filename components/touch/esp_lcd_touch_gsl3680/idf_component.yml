@@ -1,4 +1,4 @@
-version: 0.1.0
+version: 0.2.0
 description: GSL3680 I2C touch driver with the Guition JC8012P4A1C firmware
 license: MIT
 tags:

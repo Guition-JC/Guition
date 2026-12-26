@@ -6,7 +6,7 @@ existing JC8012P4A1C wiring (SCL 8, SDA 7, reset 22, interrupt 21).
 It does not initialize the display, audio or SD card. No PSRAM is needed.
 Provide the board's normal touch power supply and I2C pull-ups.
 
-After publishing `guition/esp_lcd_touch_gsl3680` 0.1.0:
+After publishing `guition/esp_lcd_touch_gsl3680` 0.2.0:
 
 ```bash
 idf.py set-target esp32p4

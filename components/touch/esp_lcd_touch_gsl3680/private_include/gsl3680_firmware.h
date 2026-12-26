@@ -1,8 +1,8 @@
+/* SPDX-License-Identifier: MIT */
 #pragma once
 
 #include <stdint.h>
 
-/* Original JC8012P4A1C controller firmware, unchanged. See NOTICE. */
 struct fw_data
 {
 	char offset;

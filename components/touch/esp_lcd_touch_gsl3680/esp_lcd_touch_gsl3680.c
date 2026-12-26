@@ -1,7 +1,4 @@
-/* SPDX-License-Identifier: MIT
- * Covers the component authors' new/reworked contributions; see NOTICE for
- * retained upstream material, including the separately supplied firmware.
- */
+/* SPDX-License-Identifier: MIT */
 #include <assert.h>
 #include <stdint.h>
 #include <stdlib.h>
